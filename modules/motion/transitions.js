@@ -7,9 +7,9 @@ import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-import {reducedMotion} from './motion.js';
-import {Slide} from './slide.js';
-import {manager} from './workspaces.js';
+import { reducedMotion } from '@modules/motion/motion.js';
+import { Slide } from '@modules/motion/slide.js';
+import { manager } from '@modules/core/workspaces.js';
 
 export class Transitions {
     constructor(spaces) {
@@ -44,14 +44,14 @@ export class Transitions {
         const isLeft = entering || desktop.index() < space.workspace.index();
         const isRtl = Clutter.get_default_text_direction() === Clutter.TextDirection.RTL;
         const panel = this._panelFor(window, desktop);
-        const {x, y, width, height} = record.startFrame ?? window.get_frame_rect();
-        const from = {x, y: y + this._spaces.topBar.shift, width, height};
+        const { x, y, width, height } = record.startFrame ?? window.get_frame_rect();
+        const from = { x, y: y + this._spaces.topBar.shift, width, height };
 
         this._spaces.topBar.drop();
         this._spaces.motion.finish();
         this.slide?.destroy();
         this._show(
-            new Slide({window, desktop, entering, panel, from, side: isLeft === isRtl ? 1 : -1}),
+            new Slide({ window, desktop, entering, panel, from, side: isLeft === isRtl ? 1 : -1 }),
         );
 
         return true;
@@ -106,12 +106,12 @@ export class Transitions {
         this._closing = null;
     }
 
-    onSwitchBegin({monitors}, fades) {
+    onSwitchBegin({ monitors }, fades) {
         this.slide?.destroy();
 
         const closing = this._closing;
-        const {primaryIndex} = Main.layoutManager;
-        const group = monitors.find(({index}) => index === primaryIndex);
+        const { primaryIndex } = Main.layoutManager;
+        const group = monitors.find(({ index }) => index === primaryIndex);
 
         if (closing && group) {
             this._showPicture(closing, group);
@@ -128,7 +128,7 @@ export class Transitions {
         }
     }
 
-    _showPicture({workspace, picture}, monitorGroup) {
+    _showPicture({ workspace, picture }, monitorGroup) {
         const group = monitorGroup._workspaceGroups.find(other => other.workspace === workspace);
         if (!group) {
             return;
@@ -137,9 +137,9 @@ export class Transitions {
         group._background.hide();
 
         if (picture) {
-            const {width, height} = Main.layoutManager.primaryMonitor;
+            const { width, height } = Main.layoutManager.primaryMonitor;
 
-            group.add_child(new St.Widget({content: picture, width, height}));
+            group.add_child(new St.Widget({ content: picture, width, height }));
         }
     }
 }

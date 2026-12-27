@@ -5,7 +5,7 @@ import Meta from 'gi://Meta';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-import {manager, moveWindows, now, workspaces} from './workspaces.js';
+import { manager, moveWindows, now, workspaces } from '@modules/core/workspaces.js';
 
 const isEmpty = workspace => workspace.list_windows().every(window => window.on_all_workspaces);
 

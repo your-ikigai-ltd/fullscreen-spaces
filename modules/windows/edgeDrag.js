@@ -7,7 +7,7 @@ import Meta from 'gi://Meta';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-import {manager} from './workspaces.js';
+import { manager } from '@modules/core/workspaces.js';
 
 // Long enough that you can still let go and tile it
 const DWELL_MS = 700;
@@ -73,7 +73,7 @@ export class EdgeDrag {
     _edgeAt(x, y) {
         const {
             monitors,
-            primaryMonitor: {x: left, y: top, width, height},
+            primaryMonitor: { x: left, y: top, width, height },
         } = Main.layoutManager;
 
         if (y < top || y >= top + height) {

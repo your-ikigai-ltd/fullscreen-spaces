@@ -10,7 +10,7 @@ import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-import {manager} from './workspaces.js';
+import { manager } from '@modules/core/workspaces.js';
 
 const DIVIDER_WIDTH = 10;
 const MIN_RATIO = 0.2;
@@ -144,7 +144,7 @@ export class Split {
         delete this.workspace.set_builtin_struts;
         Main.layoutManager._queueUpdateRegions();
 
-        const {NONE} = Meta.WindowConstraint;
+        const { NONE } = Meta.WindowConstraint;
 
         for (const [window, constraint] of this._constraints) {
             constraint.rect = null;
@@ -163,15 +163,15 @@ export class Split {
 
         const [left, right] = this.windows;
         const [leftRect, rightRect] = this._rects();
-        const {MONITOR, WINDOW} = Meta.WindowConstraint;
+        const { MONITOR, WINDOW } = Meta.WindowConstraint;
 
         this._placeWindow(left, leftRect, [MONITOR, MONITOR, WINDOW, MONITOR]);
         this._placeWindow(right, rightRect, [MONITOR, WINDOW, MONITOR, MONITOR]);
-        this.divider.set({x: leftRect.x + leftRect.width, y: leftRect.y});
+        this.divider.set({ x: leftRect.x + leftRect.width, y: leftRect.y });
         this.divider.set_size(this._gap, leftRect.height);
     }
 
-    _placeWindow(window, {x, y, width, height}, edges) {
+    _placeWindow(window, { x, y, width, height }, edges) {
         if (window.fullscreen) {
             window.unmake_fullscreen();
         }
@@ -182,7 +182,7 @@ export class Split {
 
         // Gets apps to draw square corners
         window.override_constraints(...edges);
-        this._constraints.get(window).rect = new Mtk.Rectangle({x, y, width, height});
+        this._constraints.get(window).rect = new Mtk.Rectangle({ x, y, width, height });
         window.move_resize_frame(false, x, y, width, height);
     }
 
@@ -192,7 +192,7 @@ export class Split {
     }
 
     dragTo(x) {
-        const {x: left, width} = Main.layoutManager.primaryMonitor;
+        const { x: left, width } = Main.layoutManager.primaryMonitor;
         this.moveTo((x - left) / (width - this._gap));
     }
 
@@ -213,7 +213,7 @@ export class Split {
                 this.ratio = 1 - this.ratio;
             }
         } else {
-            const {x, width} = window.get_frame_rect();
+            const { x, width } = window.get_frame_rect();
             const dividerX = isLeft ? x + width : x;
 
             this.ratio = this._clampRatio((dividerX - monitor.x) / monitor.width);
@@ -231,13 +231,13 @@ export class Split {
     }
 
     _rects() {
-        const {x, y, width, height} = Main.layoutManager.primaryMonitor;
+        const { x, y, width, height } = Main.layoutManager.primaryMonitor;
         const room = width - this._gap;
         const first = Math.round(room * this.ratio);
 
         return [
-            {x, y, width: first, height},
-            {x: x + first + this._gap, y, width: room - first, height},
+            { x, y, width: first, height },
+            { x: x + first + this._gap, y, width: room - first, height },
         ];
     }
 

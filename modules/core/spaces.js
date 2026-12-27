@@ -7,18 +7,18 @@ import Shell from 'gi://Shell';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-import {Desktops} from './desktops.js';
-import {EdgeDrag} from './edgeDrag.js';
-import {Fill, hidesToolbar} from './fill.js';
-import {Fullscreen} from './fullscreen.js';
-import {Motion} from './motion.js';
-import {Overrides} from './overrides.js';
-import {SpacesBar} from './spacesBar.js';
-import {SplitView} from './splitView.js';
-import {TopBar, pressed} from './topBar.js';
-import {Transitions} from './transitions.js';
-import {WindowButtons} from './windowButtons.js';
-import {manager, moveWindows, now, workspaces} from './workspaces.js';
+import { Desktops } from '@modules/core/desktops.js';
+import { EdgeDrag } from '@modules/windows/edgeDrag.js';
+import { Fill, hidesToolbar } from '@modules/windows/fill.js';
+import { Fullscreen } from '@modules/windows/fullscreen.js';
+import { Motion } from '@modules/motion/motion.js';
+import { Overrides } from '@modules/core/overrides.js';
+import { SpacesBar } from '@modules/ui/spacesBar.js';
+import { SplitView } from '@modules/splitView/splitView.js';
+import { TopBar, pressed } from '@modules/ui/topBar.js';
+import { Transitions } from '@modules/motion/transitions.js';
+import { WindowButtons } from '@modules/windows/windowButtons.js';
+import { manager, moveWindows, now, workspaces } from '@modules/core/workspaces.js';
 
 const SETTLE_INTERVAL_MS = 40;
 const SETTLE_LIMIT_MS = 1500;
@@ -29,7 +29,7 @@ const BEFORE_RESTART = 'before-restart';
 const RESTART_MS = 1000;
 
 const plainFrame = frame =>
-    frame ? {x: frame.x, y: frame.y, width: frame.width, height: frame.height} : null;
+    frame ? { x: frame.x, y: frame.y, width: frame.width, height: frame.height } : null;
 
 const isSameApp = (window, other) => {
     const tracker = Shell.WindowTracker.get_default();
@@ -91,7 +91,7 @@ export class Spaces {
         this.desktops.destroy();
         this._saveForRestart();
 
-        for (const [, {split, workspace}] of [...this.spaceByWindow]) {
+        for (const [, { split, workspace }] of [...this.spaceByWindow]) {
             if (split) {
                 this._leaveAll(workspace);
             }
@@ -176,8 +176,11 @@ export class Spaces {
     _saveForRestart() {
         const splits = this._splitsToSave();
         const fills = [...this.recordByWindow]
-            .filter(([, {fill}]) => fill)
-            .map(([window, {fill}]) => ({window: window.get_id(), frame: plainFrame(fill.frame)}));
+            .filter(([, { fill }]) => fill)
+            .map(([window, { fill }]) => ({
+                window: window.get_id(),
+                frame: plainFrame(fill.frame),
+            }));
 
         if (splits.length === 0 && fills.length === 0) {
             return;
@@ -185,19 +188,19 @@ export class Spaces {
 
         const time = GLib.get_monotonic_time() / 1000;
 
-        this._settings.set_string(BEFORE_RESTART, JSON.stringify({time, splits, fills}));
+        this._settings.set_string(BEFORE_RESTART, JSON.stringify({ time, splits, fills }));
     }
 
     _splitsToSave() {
         const ids = windows => windows.map(window => window.get_id());
-        const splits = this.splitView.pending.map(({owner, windows, ratio, frames}) => ({
+        const splits = this.splitView.pending.map(({ owner, windows, ratio, frames }) => ({
             owner: owner.get_id(),
             windows: ids(windows),
             ratio,
             frames,
         }));
 
-        for (const [owner, {split}] of this.spaceByWindow) {
+        for (const [owner, { split }] of this.spaceByWindow) {
             if (!split?.windows.every(window => this.recordByWindow.has(window))) {
                 continue;
             }
@@ -223,7 +226,7 @@ export class Spaces {
 
         this._settings.reset(BEFORE_RESTART);
 
-        const {time, splits, fills} = JSON.parse(saved);
+        const { time, splits, fills } = JSON.parse(saved);
         const passed = GLib.get_monotonic_time() / 1000 - time;
 
         if (passed < 0 || passed > RESTART_MS) {
@@ -234,7 +237,7 @@ export class Spaces {
             [...this.recordByWindow.keys()].map(window => [window.get_id(), window]),
         );
 
-        for (const {window: id, frame} of fills) {
+        for (const { window: id, frame } of fills) {
             const record = this.recordByWindow.get(byId.get(id));
             if (!record) {
                 continue;
@@ -250,9 +253,9 @@ export class Spaces {
                 owner: byId.get(split.owner),
                 windows: split.windows.map(id => byId.get(id)),
             }))
-            .filter(({windows}) => windows.every(window => window));
+            .filter(({ windows }) => windows.every(window => window));
 
-        for (const {owner} of this.splitView.pending) {
+        for (const { owner } of this.splitView.pending) {
             this.fullscreen.make(owner);
         }
     }
@@ -414,7 +417,7 @@ export class Spaces {
         }
 
         // Dialogs and windows on other monitors still need theirs
-        const {NORMAL, DIALOG, MODAL_DIALOG} = Meta.WindowType;
+        const { NORMAL, DIALOG, MODAL_DIALOG } = Meta.WindowType;
         const inSpace = this.splitView.active?.windows ?? [owner];
         const hasOthers = [...this.recordByWindow.keys()].some(
             window =>
@@ -487,7 +490,7 @@ export class Spaces {
 
     // Small windows are usually settings or a popup, those can stay in the space
     _isDocument(window) {
-        const {width, height} = window.get_frame_rect();
+        const { width, height } = window.get_frame_rect();
         const monitor = global.display.get_monitor_geometry(window.get_monitor());
         const part = (width * height) / (monitor.width * monitor.height);
 
@@ -588,8 +591,8 @@ export class Spaces {
     }
 
     _closeSpace(window, space) {
-        const {workspace} = space;
-        const {active} = workspace;
+        const { workspace } = space;
+        const { active } = workspace;
         const home = this.homeOf(space);
         const record = this.recordByWindow.get(window);
 
@@ -689,7 +692,7 @@ export class Spaces {
     }
 
     _windowInFront() {
-        const {focus_window: focus} = global.display;
+        const { focus_window: focus } = global.display;
         const windows = this.splitView.active?.windows.filter(window =>
             this.recordByWindow.has(window),
         );
@@ -723,7 +726,7 @@ export class Spaces {
     }
 
     usualFrame() {
-        const {x, y, width, height} = Main.layoutManager.getWorkAreaForMonitor(
+        const { x, y, width, height } = Main.layoutManager.getWorkAreaForMonitor(
             Main.layoutManager.primaryIndex,
         );
         const [w, h] = [Math.round((width * 2) / 3), Math.round((height * 2) / 3)];
@@ -737,7 +740,7 @@ export class Spaces {
     }
 
     restoreFrame(window, record) {
-        const {frameToRestore: frame} = record;
+        const { frameToRestore: frame } = record;
 
         record.frameToRestore = null;
 

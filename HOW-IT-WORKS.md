@@ -1,21 +1,24 @@
 # How it works
 
-| File               | What it does                                                                      |
-| ------------------ | --------------------------------------------------------------------------------- |
-| `extension.js`     | Turns everything on and off                                                       |
-| `spaces.js`        | Knows all windows, and opens and closes their spaces                              |
-| `fullscreen.js`    | Makes windows fullscreen: the maximize button, the shortcut, and browsers         |
-| `fill.js`          | Stretches a browser over the whole screen without telling it that it's fullscreen |
-| `splitView.js`     | Who is in a Split View, and what happens when they come and go                    |
-| `split.js`         | A single Split View: the two halves and the divider                               |
-| `transitions.js`   | Decides when to slide, `slide.js` draws it                                        |
-| `motion.js`        | Swiping and switching between workspaces                                          |
-| `topBar.js`        | The top bar over fullscreen windows                                               |
-| `spacesBar.js`     | The bar in the overview                                                           |
-| `desktops.js`      | Keeps, adds and removes desktops                                                  |
-| `edgeDrag.js`      | Takes a window along when it's held at the edge of the screen                     |
-| `windowButtons.js` | Hides the window buttons in fullscreen                                            |
-| `overrides.js`     | Replaces parts of GNOME Shell, see below                                          |
+| File                               | What it does                                                                      |
+| ---------------------------------- | --------------------------------------------------------------------------------- |
+| `extension.js`                     | Turns everything on and off                                                       |
+| `prefs.js`                         | The settings window                                                               |
+| `modules/core/spaces.js`           | Knows all windows, and opens and closes their spaces                              |
+| `modules/core/workspaces.js`       | Small helpers for workspaces                                                      |
+| `modules/core/desktops.js`         | Keeps, adds and removes desktops                                                  |
+| `modules/core/overrides.js`        | Replaces parts of GNOME Shell, see below                                          |
+| `modules/windows/fullscreen.js`    | Makes windows fullscreen: the maximize button, the shortcut, and browsers         |
+| `modules/windows/fill.js`          | Stretches a browser over the whole screen without telling it that it's fullscreen |
+| `modules/windows/windowButtons.js` | Hides the window buttons in fullscreen                                            |
+| `modules/windows/edgeDrag.js`      | Takes a window along when it's held at the edge of the screen                     |
+| `modules/splitView/splitView.js`   | Who is in a Split View, and what happens when they come and go                    |
+| `modules/splitView/split.js`       | A single Split View: the two halves and the divider                               |
+| `modules/motion/motion.js`         | Swiping and switching between workspaces                                          |
+| `modules/motion/transitions.js`    | Decides when to slide                                                             |
+| `modules/motion/slide.js`          | Draws the slide in and out of fullscreen                                          |
+| `modules/ui/topBar.js`             | The top bar over fullscreen windows                                               |
+| `modules/ui/spacesBar.js`          | The bar in the overview                                                           |
 
 ## The weird bits
 
@@ -47,6 +50,9 @@ These are all private parts of GNOME Shell, so any new version of GNOME could br
 | `split.js`      | `set_builtin_struts` of the workspace with the Split View                                                                                                                          |
 
 ## Trying out a change
+
+GNOME doesn't know what `@modules/` is, that's just to keep the imports tidy. `pack.sh` turns them into normal paths, so always
+install it from the zip.
 
     ./pack.sh
     gnome-extensions install --force dist/*.zip

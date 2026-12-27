@@ -5,8 +5,8 @@ import Meta from 'gi://Meta';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-import {Split} from './split.js';
-import {manager, now, workspaces} from './workspaces.js';
+import { Split } from '@modules/splitView/split.js';
+import { manager, now, workspaces } from '@modules/core/workspaces.js';
 
 export class SplitView {
     constructor(spaces) {
@@ -21,7 +21,7 @@ export class SplitView {
 
     of(window) {
         return [...this._spaces.spaceByWindow.values()]
-            .map(({split}) => split)
+            .map(({ split }) => split)
             .find(split => split?.windows.includes(window));
     }
 
@@ -64,7 +64,7 @@ export class SplitView {
     }
 
     restore() {
-        this.pending = this.pending.filter(({owner, windows, ratio, frames}) => {
+        this.pending = this.pending.filter(({ owner, windows, ratio, frames }) => {
             if (!windows.every(window => this._spaces.recordByWindow.has(window))) {
                 return false;
             }
@@ -92,7 +92,7 @@ export class SplitView {
 
     // A split ends when one of its windows leaves, or gets maximized or fullscreen
     endIfBroken(owner, space) {
-        const {split, workspace} = space;
+        const { split, workspace } = space;
         const staying = split.windows.filter(
             window =>
                 this._spaces.recordByWindow.get(window)?.shown &&
@@ -137,7 +137,7 @@ export class SplitView {
     }
 
     leave(window) {
-        const {workspace} = this.of(window);
+        const { workspace } = this.of(window);
         const space = this._spaces.spaceOn(workspace);
         const desktop = this._desktopOf(window, space);
 
@@ -147,7 +147,7 @@ export class SplitView {
     }
 
     leaveAll(owner, space) {
-        const {windows} = space.split;
+        const { windows } = space.split;
 
         this._end(space);
 
@@ -169,7 +169,7 @@ export class SplitView {
     }
 
     _desktopOf(window, space) {
-        const {desktop} = this._spaces.recordByWindow.get(window);
+        const { desktop } = this._spaces.recordByWindow.get(window);
 
         const isStillDesktop = workspaces().includes(desktop) && !this._spaces.spaceOn(desktop);
 

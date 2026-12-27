@@ -4,10 +4,10 @@
 import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
 
-import {InjectionManager} from 'resource:///org/gnome/shell/extensions/extension.js';
-import {LayoutManager} from 'resource:///org/gnome/shell/ui/layout.js';
+import { InjectionManager } from 'resource:///org/gnome/shell/extensions/extension.js';
+import { LayoutManager } from 'resource:///org/gnome/shell/ui/layout.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
-import {WindowManager} from 'resource:///org/gnome/shell/ui/windowManager.js';
+import { WindowManager } from 'resource:///org/gnome/shell/ui/windowManager.js';
 
 export class Overrides {
     constructor(spaces) {
@@ -55,7 +55,7 @@ export class Overrides {
             'inFullscreen',
         );
 
-        const {get: getInFullscreen} = this._inFullscreen;
+        const { get: getInFullscreen } = this._inFullscreen;
 
         Object.defineProperty(this._monitorPrototype, 'inFullscreen', {
             configurable: true,

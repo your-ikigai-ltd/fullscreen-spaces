@@ -7,8 +7,8 @@ import Meta from 'gi://Meta';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-import {Fill, hidesToolbar} from './fill.js';
-import {manager} from './workspaces.js';
+import { Fill, hidesToolbar } from '@modules/windows/fill.js';
+import { manager } from '@modules/core/workspaces.js';
 
 // Apps draw their own maximize button so this is a guess really
 const BUTTONS_WIDTH = 160;
@@ -69,7 +69,7 @@ export class Fullscreen {
 
     unfill(window) {
         const record = this._spaces.recordByWindow.get(window);
-        const {frame} = record.fill;
+        const { frame } = record.fill;
 
         if (window.fullscreen) {
             window.unmake_fullscreen();
@@ -89,7 +89,7 @@ export class Fullscreen {
                 this._spaces.restoreFrame(window, record);
             }
         } else {
-            const {x, y, width, height} = window.get_frame_rect();
+            const { x, y, width, height } = window.get_frame_rect();
             window.move_resize_frame(false, x, y, width, height);
         }
 
@@ -110,7 +110,7 @@ export class Fullscreen {
         const workspace = manager.get_active_workspace();
 
         return [...this._spaces.recordByWindow].some(
-            ([window, {fill}]) =>
+            ([window, { fill }]) =>
                 fill &&
                 !window.minimized &&
                 window.get_monitor() === index &&
@@ -120,8 +120,8 @@ export class Fullscreen {
 
     // Gnome only knows about real fullscreen, so tell it when a split or browser could've changed that
     emitChanged(force = false) {
-        const hasSplit = [...this._spaces.spaceByWindow.values()].some(({split}) => split);
-        const hasFill = [...this._spaces.recordByWindow.values()].some(({fill}) => fill);
+        const hasSplit = [...this._spaces.spaceByWindow.values()].some(({ split }) => split);
+        const hasFill = [...this._spaces.recordByWindow.values()].some(({ fill }) => fill);
 
         if (force || hasSplit || hasFill) {
             global.display.emit('in-fullscreen-changed');
@@ -130,7 +130,7 @@ export class Fullscreen {
 
     // Just for browsers, cause you can't call gnome's own handler from here
     updateShortcut() {
-        const {focus_window: focus} = global.display;
+        const { focus_window: focus } = global.display;
         const isBrowser = focus && hidesToolbar(focus);
 
         Meta.keybindings_set_custom_handler(
@@ -153,7 +153,7 @@ export class Fullscreen {
     }
 
     onMaximizedChanged(window, record) {
-        const {dragging} = this._spaces;
+        const { dragging } = this._spaces;
 
         if (dragging) {
             return;
@@ -216,7 +216,7 @@ export class Fullscreen {
 
     _pointerOnButtons(window) {
         const [x, y, state] = global.get_pointer();
-        const {BUTTON1_MASK, MOD1_MASK, MOD4_MASK, SUPER_MASK} = Clutter.ModifierType;
+        const { BUTTON1_MASK, MOD1_MASK, MOD4_MASK, SUPER_MASK } = Clutter.ModifierType;
 
         // The button's already up after a click, but not on the 2nd press of a double click
         if (state & (BUTTON1_MASK | MOD1_MASK | MOD4_MASK | SUPER_MASK)) {

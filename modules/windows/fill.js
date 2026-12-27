@@ -48,7 +48,7 @@ export class Fill {
             return;
         }
 
-        const {x, y, width, height} = this._monitorRect;
+        const { x, y, width, height } = this._monitorRect;
 
         this._window.move_resize_frame(false, x, y, width, height);
     }

@@ -12,7 +12,7 @@ import {
     WorkspaceGroup,
 } from 'resource:///org/gnome/shell/ui/workspaceAnimation.js';
 
-import {desktopActors, picturesOf} from './topBar.js';
+import { desktopActors, picturesOf } from '@modules/ui/topBar.js';
 
 const SLIDE_MS = 450;
 const REDRAW_LIMIT_MS = 300;
@@ -34,10 +34,10 @@ export const Slide = GObject.registerClass(
         },
     },
     class FullscreenSpacesSlide extends St.Widget {
-        constructor({window, from, desktop, side, entering, panel}) {
+        constructor({ window, from, desktop, side, entering, panel }) {
             const monitor = Main.layoutManager.monitors[window.get_monitor()];
             const actor = window.get_compositor_private();
-            const before = {frame: window.get_frame_rect(), buffer: window.get_buffer_rect()};
+            const before = { frame: window.get_frame_rect(), buffer: window.get_buffer_rect() };
             const picture = actor.paint_to_content(before.buffer);
 
             super({
@@ -57,7 +57,7 @@ export const Slide = GObject.registerClass(
             this._progress = 0;
 
             this._desktop = new WorkspaceGroup(desktop, monitor, window);
-            this._after = new Clutter.Clone({source: actor});
+            this._after = new Clutter.Clone({ source: actor });
             this._before = new St.Widget({
                 content: picture,
                 width: before.buffer.width,
@@ -183,7 +183,7 @@ export const Slide = GObject.registerClass(
         }
 
         // Buffer includes the shadow, frame doesn't
-        _fit(picture, {frame, buffer}, target) {
+        _fit(picture, { frame, buffer }, target) {
             const scaleX = target.width / frame.width;
             const scaleY = target.height / frame.height;
 

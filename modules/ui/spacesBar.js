@@ -8,10 +8,10 @@ import St from 'gi://St';
 
 import * as DND from 'resource:///org/gnome/shell/ui/dnd.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
-import {WorkspaceBackground} from 'resource:///org/gnome/shell/ui/workspaceAnimation.js';
-import {WorkspaceThumbnail} from 'resource:///org/gnome/shell/ui/workspaceThumbnail.js';
+import { WorkspaceBackground } from 'resource:///org/gnome/shell/ui/workspaceAnimation.js';
+import { WorkspaceThumbnail } from 'resource:///org/gnome/shell/ui/workspaceThumbnail.js';
 
-import {manager, now, workspaces} from './workspaces.js';
+import { manager, now, workspaces } from '@modules/core/workspaces.js';
 
 const THUMBNAIL_PART = 0.1;
 const SPACING = 16;
@@ -26,7 +26,7 @@ const fraction = name =>
 
 const Space = GObject.registerClass(
     {
-        Properties: {presence: fraction('presence')},
+        Properties: { presence: fraction('presence') },
     },
     class FullscreenSpacesSpace extends St.Widget {
         constructor(bar, workspace, presence) {
@@ -52,8 +52,8 @@ const Space = GObject.registerClass(
             background.set_position(monitor.x, monitor.y);
             this._thumbnail._contents.insert_child_at_index(background, 0);
             Shell.util_set_hidden_from_pick(this._thumbnail, true);
-            this._ring = new St.Widget({style_class: 'fullscreen-spaces-ring', opacity: 0});
-            this._label = new St.Label({style_class: 'fullscreen-spaces-label'});
+            this._ring = new St.Widget({ style_class: 'fullscreen-spaces-ring', opacity: 0 });
+            this._label = new St.Label({ style_class: 'fullscreen-spaces-label' });
             this._icon = new St.Icon();
             this._button = new St.Button({
                 style_class: 'window-close fullscreen-spaces-corner',
@@ -96,7 +96,7 @@ const Space = GObject.registerClass(
             this.queue_relayout();
         }
 
-        update({name, isSpace}) {
+        update({ name, isSpace }) {
             this._label.text = name;
             this.accessible_name = name;
             this._isSpace = isSpace;
@@ -113,7 +113,7 @@ const Space = GObject.registerClass(
         }
 
         updateThumbnail() {
-            const {open} = this._bar;
+            const { open } = this._bar;
 
             this._thumbnail.opacity = Math.round(255 * open);
             this._ring.visible = open > 0;
@@ -155,7 +155,7 @@ const Space = GObject.registerClass(
         }
 
         getDragActor() {
-            return new Clutter.Clone({source: this, width: this.width, height: this.height});
+            return new Clutter.Clone({ source: this, width: this.width, height: this.height });
         }
 
         getDragActorSource() {
@@ -257,7 +257,7 @@ export const SpacesBar = GObject.registerClass(
     },
     class FullscreenSpacesBar extends St.Widget {
         constructor(model) {
-            super({reactive: true});
+            super({ reactive: true });
             this._delegate = this;
             this._model = model;
             this._open = 0;
@@ -271,7 +271,7 @@ export const SpacesBar = GObject.registerClass(
                 style_class: 'fullscreen-spaces-add',
                 can_focus: true,
                 accessible_name: 'Add Desktop',
-                child: new St.Icon({icon_name: 'list-add-symbolic'}),
+                child: new St.Icon({ icon_name: 'list-add-symbolic' }),
             });
             this._add.connect('clicked', () => model.desktops.add());
             this.add_child(this._add);
@@ -376,7 +376,7 @@ export const SpacesBar = GObject.registerClass(
         }
 
         get thumbnailSize() {
-            const {width, height} = Main.layoutManager.primaryMonitor;
+            const { width, height } = Main.layoutManager.primaryMonitor;
             const count = Math.max(1, this._spaces.length);
             const room = width - 2 * (this._add.width + SPACING) - SPACING * count;
             const thumbnail = Math.min(width * THUMBNAIL_PART, room / count);
@@ -616,11 +616,11 @@ export const SpacesBar = GObject.registerClass(
             return target._thumbnail.acceptDropInternal(source, actor, time);
         }
 
-        _openOnNewDesktop({metaWindow: window, app}) {
+        _openOnNewDesktop({ metaWindow: window, app }) {
             const index = this._model.desktops.add().index();
 
             if (window) {
-                const {primaryIndex} = Main.layoutManager;
+                const { primaryIndex } = Main.layoutManager;
 
                 Main.moveWindowToMonitorAndWorkspace(window, primaryIndex, index, true);
             } else {
@@ -629,8 +629,8 @@ export const SpacesBar = GObject.registerClass(
         }
 
         _resultFor(source, actor, target, time) {
-            const {CONTINUE, MOVE_DROP} = DND.DragMotionResult;
-            const {metaWindow: window} = source;
+            const { CONTINUE, MOVE_DROP } = DND.DragMotionResult;
+            const { metaWindow: window } = source;
 
             if (target === this._add) {
                 return this._resultForNewDesktop(source);
@@ -649,8 +649,8 @@ export const SpacesBar = GObject.registerClass(
             return target._thumbnail.handleDragOverInternal(source, actor, time);
         }
 
-        _resultForNewDesktop({metaWindow: window, app}) {
-            const {CONTINUE, MOVE_DROP, COPY_DROP} = DND.DragMotionResult;
+        _resultForNewDesktop({ metaWindow: window, app }) {
+            const { CONTINUE, MOVE_DROP, COPY_DROP } = DND.DragMotionResult;
 
             if (!this._model.desktops.canAdd) {
                 return CONTINUE;

@@ -12,9 +12,9 @@ import {
     MonitorGroup,
     WorkspaceAnimationController,
 } from 'resource:///org/gnome/shell/ui/workspaceAnimation.js';
-import {WorkspaceSwitcherPopup} from 'resource:///org/gnome/shell/ui/workspaceSwitcherPopup.js';
+import { WorkspaceSwitcherPopup } from 'resource:///org/gnome/shell/ui/workspaceSwitcherPopup.js';
 
-import {manager} from './workspaces.js';
+import { manager } from '@modules/core/workspaces.js';
 
 const STIFFNESS = 12;
 const PULL_LIMIT = 0.35;
@@ -34,7 +34,7 @@ const rubberBand = overshoot => {
 
 // Critically damped, times are in ms
 export class Spring {
-    constructor({from, to, velocity = 0}) {
+    constructor({ from, to, velocity = 0 }) {
         this.to = to;
         this._distance = from - to;
 
@@ -106,7 +106,7 @@ export class Motion {
 
     _overrideController(injections) {
         const motion = this;
-        const {prototype} = WorkspaceAnimationController;
+        const { prototype } = WorkspaceAnimationController;
 
         // Not using gnome's grab here, it holds the keyboard until the animation's done
         injections.overrideMethod(
@@ -148,7 +148,7 @@ export class Motion {
                     }
 
                     const monitor = global.display.get_monitor_index_for_rect(
-                        new Mtk.Rectangle({x, y, width: 1, height: 1}),
+                        new Mtk.Rectangle({ x, y, width: 1, height: 1 }),
                     );
 
                     const hasSpaces =
@@ -212,10 +212,10 @@ export class Motion {
     }
 
     _prepare(controller, fades) {
-        const {monitors, primaryMonitor} = Main.layoutManager;
+        const { monitors, primaryMonitor } = Main.layoutManager;
         const switching = Meta.prefs_get_workspaces_only_on_primary() ? [primaryMonitor] : monitors;
         const indices = [...Array(manager.n_workspaces).keys()];
-        const data = {monitors: [], gestureActivated: false, inProgress: false};
+        const data = { monitors: [], gestureActivated: false, inProgress: false };
 
         controller._switchData = data;
 
@@ -225,7 +225,7 @@ export class Motion {
             group.reactive = true;
             Main.uiGroup.insert_child_above(group, global.window_group);
 
-            for (const {windowActor, clone} of group.get_child_at_index(1)._windowRecords) {
+            for (const { windowActor, clone } of group.get_child_at_index(1)._windowRecords) {
                 windowActor.connectObject(
                     'notify::position',
                     () => clone.set_position(windowActor.x - monitor.x, windowActor.y - monitor.y),
@@ -242,7 +242,7 @@ export class Motion {
         this._onBegin(data, fades);
     }
 
-    _isCurrent({monitors}) {
+    _isCurrent({ monitors }) {
         const shown = monitors[0]._workspaceGroups.map(group => group.workspace);
 
         return (
@@ -261,7 +261,7 @@ export class Motion {
             return;
         }
 
-        const {movingWindow} = controller;
+        const { movingWindow } = controller;
         const fades = reducedMotion();
         const canContinue =
             controller._switchData &&
@@ -303,7 +303,7 @@ export class Motion {
 
         data.monitors.forEach(group => (group.reactive = true));
 
-        const group = data.monitors.find(({index}) => index === monitor);
+        const group = data.monitors.find(({ index }) => index === monitor);
         const points = group.getSnapPoints();
         const position = Math.clamp(this._position, 0, points.length - 1);
 
@@ -345,7 +345,7 @@ export class Motion {
     }
 
     _place(position) {
-        const {monitors} = this._controller._switchData;
+        const { monitors } = this._controller._switchData;
 
         this._position = position;
 
@@ -367,10 +367,10 @@ export class Motion {
     _spring(to, velocity) {
         this._stop();
 
-        const {monitors} = this._controller._switchData;
+        const { monitors } = this._controller._switchData;
         const [group] = monitors;
-        const spring = new Spring({from: this._position, to, velocity});
-        const timeline = new Clutter.Timeline({actor: group, duration: GLib.MAXINT32});
+        const spring = new Spring({ from: this._position, to, velocity });
+        const timeline = new Clutter.Timeline({ actor: group, duration: GLib.MAXINT32 });
 
         this._timeline = timeline;
 
@@ -378,7 +378,7 @@ export class Motion {
 
         this._velocityNow = () => spring.at(timeline.get_elapsed_time() * speed).velocity;
         timeline.connect('new-frame', (_timeline, elapsed) => {
-            const {position} = spring.at(elapsed * speed);
+            const { position } = spring.at(elapsed * speed);
             const left = Math.abs(position - to);
 
             if (elapsed > 0 && left * group.baseDistance < 0.5) {

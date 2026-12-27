@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Your Ikigai Ltd
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
+import { Extension } from 'resource:///org/gnome/shell/extensions/extension.js';
 
-import {Spaces} from './spaces.js';
+import { Spaces } from '@modules/core/spaces.js';
 
 export default class FullscreenSpaces extends Extension {
     enable() {

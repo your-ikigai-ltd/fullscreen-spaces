@@ -1,0 +1,8 @@
+{
+  "compilerOptions": {
+    "module": "esnext",
+    "target": "esnext",
+    "paths": { "@modules/*": ["./modules/*"] }
+  },
+  "exclude": ["dist"]
+}

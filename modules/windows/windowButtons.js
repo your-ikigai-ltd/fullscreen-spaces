@@ -5,7 +5,7 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Mtk from 'gi://Mtk';
 
-import {FixedRect} from './split.js';
+import { FixedRect } from '@modules/splitView/split.js';
 
 const LAYOUT = 'button-layout';
 const SAVED = 'saved-button-layout';
@@ -32,7 +32,7 @@ export class WindowButtons {
         this._browsers = browsers;
         this._nudged = new Map();
         this._timeoutId = 0;
-        this._wmSettings = new Gio.Settings({schema_id: 'org.gnome.desktop.wm.preferences'});
+        this._wmSettings = new Gio.Settings({ schema_id: 'org.gnome.desktop.wm.preferences' });
         // Logging out or crashing in fullscreen would leave them hidden
         this.show();
     }
@@ -119,18 +119,18 @@ export class WindowButtons {
     }
 
     _nudge(window) {
-        const {x, y, width, height} = window.get_frame_rect();
+        const { x, y, width, height } = window.get_frame_rect();
         const constraint = new FixedRect();
 
-        constraint.rect = new Mtk.Rectangle({x, y, width, height: height - 1});
+        constraint.rect = new Mtk.Rectangle({ x, y, width, height: height - 1 });
         window.add_external_constraint(constraint);
         window.move_resize_frame(false, x, y, width, height);
         window.connectObject('unmanaging', () => this._nudged.delete(window), this);
-        this._nudged.set(window, {constraint, frame: {x, y, width, height}});
+        this._nudged.set(window, { constraint, frame: { x, y, width, height } });
     }
 
     _endNudge() {
-        for (const [window, {constraint, frame}] of this._nudged) {
+        for (const [window, { constraint, frame }] of this._nudged) {
             window.disconnectObject(this);
             window.remove_external_constraint(constraint);
             window.move_resize_frame(false, frame.x, frame.y, frame.width, frame.height);

@@ -8,7 +8,7 @@ import Shell from 'gi://Shell';
 import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
-import {PressureBarrier} from 'resource:///org/gnome/shell/ui/layout.js';
+import { PressureBarrier } from 'resource:///org/gnome/shell/ui/layout.js';
 
 const REVEAL_MS = 200;
 const PRESSURE = 10;
@@ -24,15 +24,15 @@ const MENU_TYPES = [
     Meta.WindowType.POPUP_MENU,
     Meta.WindowType.COMBO,
 ];
-const {BUTTON1_MASK, BUTTON2_MASK, BUTTON3_MASK} = Clutter.ModifierType;
+const { BUTTON1_MASK, BUTTON2_MASK, BUTTON3_MASK } = Clutter.ModifierType;
 export const pressed = () =>
     !!(global.get_pointer()[2] & (BUTTON1_MASK | BUTTON2_MASK | BUTTON3_MASK));
 
 export function desktopActors() {
-    const {panelBox, primaryMonitor, _trackedActors: tracked} = Main.layoutManager;
+    const { panelBox, primaryMonitor, _trackedActors: tracked } = Main.layoutManager;
     const others = tracked
-        .filter(({trackFullscreen, actor}) => trackFullscreen && actor !== panelBox)
-        .map(({actor}) => actor)
+        .filter(({ trackFullscreen, actor }) => trackFullscreen && actor !== panelBox)
+        .map(({ actor }) => actor)
         .filter(actor => Main.layoutManager.findMonitorForActor(actor) === primaryMonitor);
 
     return [panelBox, ...others];
@@ -48,7 +48,10 @@ export function picturesOf(actors, monitor) {
 
     for (const actor of actors) {
         const [x, y] = actor.get_transformed_position();
-        pictures.add_child(new Clutter.Clone({source: actor, x: x - monitor.x, y: y - monitor.y}));
+
+        pictures.add_child(
+            new Clutter.Clone({ source: actor, x: x - monitor.x, y: y - monitor.y }),
+        );
     }
 
     return pictures;
@@ -58,12 +61,12 @@ export class TopBar {
     constructor(model) {
         this._model = model;
 
-        const {panelBox} = Main.layoutManager;
+        const { panelBox } = Main.layoutManager;
 
         this.shown = false;
         this._moved = new Set();
         this._pollId = 0;
-        this._reveal = new St.Adjustment({actor: panelBox, lower: 0, upper: 1, value: 0});
+        this._reveal = new St.Adjustment({ actor: panelBox, lower: 0, upper: 1, value: 0 });
         this._reveal.connectObject('notify::value', () => this.shown && this._applyShift(), this);
         this._addButtons();
 
@@ -182,7 +185,7 @@ export class TopBar {
     }
 
     _isPointerNear() {
-        const {primaryMonitor: monitor, panelBox} = Main.layoutManager;
+        const { primaryMonitor: monitor, panelBox } = Main.layoutManager;
         const [x, y] = global.get_pointer();
 
         return (
@@ -199,7 +202,7 @@ export class TopBar {
         return global
             .get_window_actors()
             .filter(
-                ({meta_window: window}) =>
+                ({ meta_window: window }) =>
                     window.get_monitor() === Main.layoutManager.primaryIndex &&
                     window.located_on_workspace(workspace) &&
                     window.get_window_type() !== Meta.WindowType.DESKTOP,
@@ -207,8 +210,8 @@ export class TopBar {
     }
 
     _applyShift() {
-        const {primaryMonitor: monitor, panelBox, monitors} = Main.layoutManager;
-        const {shift} = this;
+        const { primaryMonitor: monitor, panelBox, monitors } = Main.layoutManager;
+        const { shift } = this;
         const bottom = monitor.y + monitor.height;
         const monitorBelow = monitors.some(other => other.y === bottom);
 
@@ -251,7 +254,7 @@ export class TopBar {
     }
 
     _addBarrier() {
-        const {primaryMonitor: monitor, monitors} = Main.layoutManager;
+        const { primaryMonitor: monitor, monitors } = Main.layoutManager;
         const hasMonitorAbove = monitors.some(
             other =>
                 other.y + other.height === monitor.y &&
@@ -310,14 +313,14 @@ export class TopBar {
     }
 
     _addButtons() {
-        this._buttons = new St.BoxLayout({visible: false});
+        this._buttons = new St.BoxLayout({ visible: false });
 
         const add = (icon, name, action) => {
             const button = new St.Button({
                 style_class: 'panel-button',
                 style: 'padding: 0 4px;',
                 accessible_name: name,
-                child: new St.Icon({icon_name: icon, style_class: 'system-status-icon'}),
+                child: new St.Icon({ icon_name: icon, style_class: 'system-status-icon' }),
             });
 
             button.connect('clicked', () => {
@@ -348,7 +351,7 @@ export class TopBar {
         this.drop();
         this._endSwitch?.();
 
-        const {primaryMonitor: monitor, panelBox} = Main.layoutManager;
+        const { primaryMonitor: monitor, panelBox } = Main.layoutManager;
         const actors = desktopActors();
         const pictures = picturesOf(actors, monitor);
         // Look this up now, a space can close halfway through
@@ -392,7 +395,7 @@ export class TopBar {
     }
 
     _movePictures(pictures, monitorGroup, isDesktop) {
-        const {progress, baseDistance} = monitorGroup;
+        const { progress, baseDistance } = monitorGroup;
         const isRtl = monitorGroup.get_text_direction() === Clutter.TextDirection.RTL;
         const nearest = [Math.floor(progress), Math.ceil(progress)];
         const desktops = nearest.filter(index => isDesktop[index]);

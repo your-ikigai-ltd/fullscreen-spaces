@@ -7,7 +7,7 @@ import Gio from 'gi://Gio';
 import GObject from 'gi://GObject';
 import Gtk from 'gi://Gtk';
 
-import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
+import { ExtensionPreferences } from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
 const SHORTCUT = 'toggle-fullscreen';
 
@@ -24,7 +24,7 @@ const ShortcutDialog = GObject.registerClass(
             });
 
             toolbarView.add_top_bar(new Adw.HeaderBar());
-            super({title: 'Fullscreen Shortcut', content_width: 400, child: toolbarView});
+            super({ title: 'Fullscreen Shortcut', content_width: 400, child: toolbarView });
             this._onPicked = onPicked;
 
             const keys = new Gtk.EventControllerKey({
@@ -79,7 +79,7 @@ export default class FullscreenSpacesPreferences extends ExtensionPreferences {
     }
 
     _shortcutGroup(window) {
-        const settings = new Gio.Settings({schema_id: 'org.gnome.desktop.wm.keybindings'});
+        const settings = new Gio.Settings({ schema_id: 'org.gnome.desktop.wm.keybindings' });
         const label = new Adw.ShortcutLabel({
             disabled_text: 'Not Set',
             valign: Gtk.Align.CENTER,
@@ -113,7 +113,7 @@ export default class FullscreenSpacesPreferences extends ExtensionPreferences {
         const settings = this.getSettings();
         const group = new Adw.PreferencesGroup();
         const add = (key, title, subtitle) => {
-            const row = new Adw.SwitchRow({title, subtitle});
+            const row = new Adw.SwitchRow({ title, subtitle });
 
             settings.bind(key, row, 'active', Gio.SettingsBindFlags.DEFAULT);
             group.add(row);
