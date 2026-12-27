@@ -1,0 +1,7 @@
+{
+  "printWidth": 100,
+  "singleQuote": true,
+  "arrowParens": "avoid",
+  "bracketSpacing": false,
+  "overrides": [{"files": "*.js", "options": {"tabWidth": 4}}]
+}

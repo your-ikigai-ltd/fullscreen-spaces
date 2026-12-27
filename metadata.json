@@ -1,8 +1,9 @@
 {
-  "uuid": "fullscreen-spaces@local",
+  "uuid": "fullscreen-spaces@your-ikigai-ltd.github.io",
   "name": "Fullscreen Spaces",
-  "description": "Gives each fullscreen window a workspace of its own, as macOS does. Clicking maximize goes fullscreen; Alt+click maximizes.",
+  "description": "Gives every fullscreen window a workspace of its own, right beside the desktop it came from.\n\n* Click maximize to go fullscreen, or Alt+click to maximize as usual\n* Swipe between desktops and fullscreen windows\n* Push the pointer against the top of the screen to get the top bar\n* Put two windows side by side in Split View\n* Add, remove and reorder desktops from a bar in the overview",
   "url": "https://github.com/your-ikigai-ltd/fullscreen-spaces",
+  "settings-schema": "org.gnome.shell.extensions.fullscreen-spaces",
   "shell-version": ["51"],
   "session-modes": ["user", "unlock-dialog"]
 }

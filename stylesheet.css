@@ -1,0 +1,73 @@
+/* SPDX-FileCopyrightText: 2026 Your Ikigai Ltd */
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+
+.fullscreen-spaces-label {
+  border-radius: 99px;
+  padding: 3px 12px;
+  color: #fafafb;
+}
+
+.fullscreen-spaces-space:hover .fullscreen-spaces-label {
+  background-color: rgba(255, 255, 255, 0.1);
+}
+
+.fullscreen-spaces-label.current {
+  background-color: rgba(255, 255, 255, 0.2);
+}
+
+.fullscreen-spaces-ring {
+  border: 3px solid -st-accent-color;
+  border-radius: 8px;
+}
+
+.fullscreen-spaces-space:focus .fullscreen-spaces-ring {
+  border-color: #ffffff;
+}
+
+.fullscreen-spaces-ring.drop-target {
+  border-color: #ffffff;
+  background-color: rgba(255, 255, 255, 0.25);
+}
+
+.fullscreen-spaces-corner {
+  width: 18px;
+  height: 18px;
+  padding: 3px;
+}
+
+.fullscreen-spaces-corner StIcon {
+  icon-size: 14px;
+}
+
+.fullscreen-spaces-add {
+  border-radius: 8px;
+  margin-right: 16px;
+  padding: 0 14px;
+  color: #fafafb;
+  background-color: rgba(255, 255, 255, 0.1);
+}
+
+.fullscreen-spaces-add:hover,
+.fullscreen-spaces-add:focus,
+.fullscreen-spaces-add.drop-target {
+  background-color: rgba(255, 255, 255, 0.25);
+}
+
+.fullscreen-spaces-add StIcon {
+  icon-size: 16px;
+}
+
+.fullscreen-spaces-divider {
+  background-color: #1c1c1f;
+}
+
+.fullscreen-spaces-handle {
+  width: 4px;
+  height: 48px;
+  border-radius: 2px;
+  background-color: rgba(255, 255, 255, 0.4);
+}
+
+.fullscreen-spaces-divider:hover .fullscreen-spaces-handle {
+  background-color: rgba(255, 255, 255, 0.8);
+}

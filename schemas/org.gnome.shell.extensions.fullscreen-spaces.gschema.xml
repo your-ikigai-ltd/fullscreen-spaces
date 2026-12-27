@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.fullscreen-spaces" path="/org/gnome/shell/extensions/fullscreen-spaces/">
+    <key name="keep-desktops" type="b">
+      <default>true</default>
+      <summary>Desktops stay until they are removed</summary>
+      <description>Otherwise GNOME adds and removes them as needed, if it is set to dynamic workspaces.</description>
+    </key>
+    <key name="desktops" type="u">
+      <default>0</default>
+      <summary>How many desktops there are</summary>
+      <description>They come back after logging in. 0 means that they have not been counted yet.</description>
+    </key>
+    <key name="new-windows-fullscreen" type="b">
+      <default>true</default>
+      <summary>New windows of a fullscreen app go fullscreen too</summary>
+      <description>Each gets a space of its own. Otherwise they open on the desktop.</description>
+    </key>
+    <key name="saved-button-layout" type="s">
+      <default>''</default>
+      <summary>The window buttons to put back</summary>
+      <description>The button layout from before they were hidden in fullscreen. Empty means that they are not hidden.</description>
+    </key>
+    <key name="before-restart" type="s">
+      <default>''</default>
+      <summary>What to put back after a restart</summary>
+      <description>GNOME restarts the extension when the screen gets locked. This has the Split Views and fullscreen browsers from just before, as JSON.</description>
+    </key>
+  </schema>
+</schemalist>
