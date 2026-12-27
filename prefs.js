@@ -22,6 +22,7 @@ const ShortcutDialog = GObject.registerClass(
                         'It can’t be one that GNOME already uses. Backspace turns it off and Esc cancels.',
                 }),
             });
+
             toolbarView.add_top_bar(new Adw.HeaderBar());
             super({title: 'Fullscreen Shortcut', content_width: 400, child: toolbarView});
             this._onPicked = onPicked;
@@ -29,6 +30,7 @@ const ShortcutDialog = GObject.registerClass(
             const keys = new Gtk.EventControllerKey({
                 propagation_phase: Gtk.PropagationPhase.CAPTURE,
             });
+
             keys.connect('key-pressed', (_keys, keyval, _keycode, state) =>
                 this._onKey(keyval, state),
             );
@@ -38,6 +40,7 @@ const ShortcutDialog = GObject.registerClass(
         _onKey(keyval, state) {
             const mods = state & Gtk.accelerator_get_default_mod_mask();
             const key = Gdk.keyval_to_lower(keyval);
+
             if (!mods && key === Gdk.KEY_Escape) {
                 this.close();
             } else if (!mods && key === Gdk.KEY_BackSpace) {
@@ -45,12 +48,14 @@ const ShortcutDialog = GObject.registerClass(
             } else if (this._isUsable(key, mods)) {
                 this._pick([Gtk.accelerator_name(key, mods)]);
             }
+
             return Gdk.EVENT_STOP;
         }
 
         // A plain letter would get typed into every app
         _isUsable(key, mods) {
             const isFunctionKey = key >= Gdk.KEY_F1 && key <= Gdk.KEY_F35;
+
             return (
                 Gtk.accelerator_valid(key, mods) &&
                 (isFunctionKey || !!(mods & ~Gdk.ModifierType.SHIFT_MASK))
@@ -67,6 +72,7 @@ const ShortcutDialog = GObject.registerClass(
 export default class FullscreenSpacesPreferences extends ExtensionPreferences {
     fillPreferencesWindow(window) {
         const page = new Adw.PreferencesPage();
+
         page.add(this._shortcutGroup(window));
         page.add(this._behaviourGroup());
         window.add(page);
@@ -78,15 +84,17 @@ export default class FullscreenSpacesPreferences extends ExtensionPreferences {
             disabled_text: 'Not Set',
             valign: Gtk.Align.CENTER,
         });
-        const sync = () => (label.accelerator = settings.get_strv(SHORTCUT)[0] ?? '');
-        settings.connect(`changed::${SHORTCUT}`, sync);
-        sync();
+        const showShortcut = () => (label.accelerator = settings.get_strv(SHORTCUT)[0] ?? '');
+
+        settings.connect(`changed::${SHORTCUT}`, showShortcut);
+        showShortcut();
 
         const row = new Adw.ActionRow({
             title: 'Fullscreen Shortcut',
             subtitle: 'The same one as in GNOME’s keyboard settings',
             activatable: true,
         });
+
         row.add_suffix(label);
         row.connect('activated', () =>
             new ShortcutDialog(accelerators => settings.set_strv(SHORTCUT, accelerators)).present(
@@ -95,7 +103,9 @@ export default class FullscreenSpacesPreferences extends ExtensionPreferences {
         );
 
         const group = new Adw.PreferencesGroup();
+
         group.add(row);
+
         return group;
     }
 
@@ -104,9 +114,11 @@ export default class FullscreenSpacesPreferences extends ExtensionPreferences {
         const group = new Adw.PreferencesGroup();
         const add = (key, title, subtitle) => {
             const row = new Adw.SwitchRow({title, subtitle});
+
             settings.bind(key, row, 'active', Gio.SettingsBindFlags.DEFAULT);
             group.add(row);
         };
+
         add(
             'keep-desktops',
             'Keep Desktops',
@@ -117,6 +129,7 @@ export default class FullscreenSpacesPreferences extends ExtensionPreferences {
             'New Windows Go Fullscreen',
             'A new window of a fullscreen app gets a space of its own. Otherwise it opens on the desktop.',
         );
+
         return group;
     }
 }

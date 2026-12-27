@@ -24,22 +24,36 @@ const FADE_MS = 250;
 
 export const reducedMotion = () => St.Settings.get().reducedMotion === St.ReducedMotion.REDUCE;
 
+// The further you pull past the last space, the less it moves
+const rubberBand = overshoot => {
+    const distance = Math.abs(overshoot);
+    const moved = PULL_LIMIT * (1 - 1 / (1 + (distance * PULL_EASE) / PULL_LIMIT));
+
+    return Math.sign(overshoot) * moved;
+};
+
 // Critically damped, times are in ms
 export class Spring {
     constructor({from, to, velocity = 0}) {
         this.to = to;
         this._distance = from - to;
+
         // Quick flicks need a stiffer spring or it overshoots
         const towards = -Math.sign(this._distance) * velocity;
+
         this._rate = STIFFNESS / 1000;
-        if (this._distance !== 0 && towards > 0)
+
+        if (this._distance !== 0 && towards > 0) {
             this._rate = Math.max(this._rate, towards / Math.abs(this._distance));
+        }
+
         this._slope = velocity + this._rate * this._distance;
     }
 
     at(time) {
         const decay = Math.exp(-this._rate * time);
         const distance = (this._distance + this._slope * time) * decay;
+
         return {
             position: this.to + distance,
             velocity: this._slope * decay - this._rate * distance,
@@ -82,8 +96,12 @@ export class Motion {
 
     finish() {
         this._stop();
+
         const data = this._controller._switchData;
-        if (data) this._controller._finishWorkspaceSwitch(data);
+
+        if (data) {
+            this._controller._finishWorkspaceSwitch(data);
+        }
     }
 
     _overrideController(injections) {
@@ -96,7 +114,9 @@ export class Motion {
             '_prepareWorkspaceSwitch',
             () =>
                 function () {
-                    if (!this._switchData) motion._prepare(this, false);
+                    if (!this._switchData) {
+                        motion._prepare(this, false);
+                    }
                 },
         );
         injections.overrideMethod(
@@ -117,20 +137,27 @@ export class Motion {
     // Gnome binds its handlers early, so have to override the tracker itself
     _overrideTracker(injections) {
         const motion = this;
+
         injections.overrideMethod(
             this._tracker,
             '_beginGesture',
             () =>
                 function (x, y) {
-                    if (this._state) return;
+                    if (this._state) {
+                        return;
+                    }
+
                     const monitor = global.display.get_monitor_index_for_rect(
                         new Mtk.Rectangle({x, y, width: 1, height: 1}),
                     );
-                    if (
+
+                    const hasSpaces =
                         !Meta.prefs_get_workspaces_only_on_primary() ||
-                        monitor === Main.layoutManager.primaryIndex
-                    )
+                        monitor === Main.layoutManager.primaryIndex;
+
+                    if (hasSpaces) {
                         motion._beginSwipe(monitor);
+                    }
                 },
         );
         injections.overrideMethod(
@@ -139,17 +166,17 @@ export class Motion {
             () =>
                 function (delta, distance) {
                     // A window can go fullscreen halfway through a swipe, and that ends it
-                    if (!this._state || !motion.active) return;
-                    const first = this._snapPoints[0],
-                        last = this._snapPoints.at(-1);
-                    const wanted = this._progress + motion._pull + delta / distance;
+                    if (!this._state || !motion.active) {
+                        return;
+                    }
+
+                    const first = this._snapPoints[0];
+                    const last = this._snapPoints.at(-1);
+                    const wanted = this._progress + motion._overshoot + delta / distance;
+
                     this._progress = Math.clamp(wanted, ...this._getBounds(this._initialProgress));
-                    motion._pull =
-                        wanted < first ? wanted - first : wanted > last ? wanted - last : 0;
-                    const given =
-                        PULL_LIMIT *
-                        (1 - 1 / (1 + (Math.abs(motion._pull) * PULL_EASE) / PULL_LIMIT));
-                    motion._place(this._progress + Math.sign(motion._pull) * given);
+                    motion._overshoot = wanted - Math.clamp(wanted, first, last);
+                    motion._place(this._progress + rubberBand(motion._overshoot));
                 },
         );
         injections.overrideMethod(
@@ -157,10 +184,14 @@ export class Motion {
             '_endGesture',
             () =>
                 function (velocity, distance, isTouchpad) {
-                    if (!this._state) return;
+                    if (!this._state) {
+                        return;
+                    }
+
                     const target = this._getEndProgress(velocity, distance, isTouchpad);
+
                     this._reset();
-                    motion._endSwipe(target, motion._pull ? 0 : velocity / distance);
+                    motion._endSwipe(target, motion._overshoot ? 0 : velocity / distance);
                 },
         );
         injections.overrideMethod(
@@ -169,24 +200,31 @@ export class Motion {
             () =>
                 function () {
                     const target = this._cancelProgress;
+
                     this._reset();
                     this._panGesture.cancel();
-                    if (!motion._interrupting) motion._endSwipe(target, 0);
+
+                    if (!motion._interrupting) {
+                        motion._endSwipe(target, 0);
+                    }
                 },
         );
     }
 
     _prepare(controller, fades) {
         const {monitors, primaryMonitor} = Main.layoutManager;
+        const switching = Meta.prefs_get_workspaces_only_on_primary() ? [primaryMonitor] : monitors;
         const indices = [...Array(manager.n_workspaces).keys()];
         const data = {monitors: [], gestureActivated: false, inProgress: false};
+
         controller._switchData = data;
-        for (const monitor of Meta.prefs_get_workspaces_only_on_primary()
-            ? [primaryMonitor]
-            : monitors) {
+
+        for (const monitor of switching) {
             const group = new MonitorGroup(monitor, indices, controller.movingWindow);
+
             group.reactive = true;
             Main.uiGroup.insert_child_above(group, global.window_group);
+
             for (const {windowActor, clone} of group.get_child_at_index(1)._windowRecords) {
                 windowActor.connectObject(
                     'notify::position',
@@ -194,8 +232,10 @@ export class Motion {
                     clone,
                 );
             }
+
             data.monitors.push(group);
         }
+
         this._position = manager.get_active_workspace_index();
         Main.wm.blockWorkspaceUpdates();
         global.compositor.disable_unredirect();
@@ -204,6 +244,7 @@ export class Motion {
 
     _isCurrent({monitors}) {
         const shown = monitors[0]._workspaceGroups.map(group => group.workspace);
+
         return (
             shown.length === manager.n_workspaces &&
             shown.every((workspace, i) => workspace === manager.get_workspace_by_index(i))
@@ -212,53 +253,76 @@ export class Motion {
 
     _animateSwitch(from, to) {
         const controller = this._controller;
+
         this._interruptSwipe();
+
         if (!St.Settings.get().enableAnimations) {
             this.finish();
             return;
         }
+
         const {movingWindow} = controller;
         const fades = reducedMotion();
-        let velocity = 0;
-        if (
+        const canContinue =
             controller._switchData &&
             this._isCurrent(controller._switchData) &&
             !movingWindow &&
-            !fades
-        )
+            !fades;
+        let velocity = 0;
+
+        if (canContinue) {
             velocity = this._stop();
-        else this.finish();
+        } else {
+            this.finish();
+        }
+
         if (!controller._switchData) {
             controller.movingWindow = movingWindow;
             this._prepare(controller, fades);
             this._place(from.index());
         }
-        if (fades) this._fade();
-        else this._spring(to.index(), velocity);
+
+        if (fades) {
+            this._fade();
+        } else {
+            this._spring(to.index(), velocity);
+        }
     }
 
     _beginSwipe(monitor) {
-        const {_controller: controller, _tracker: tracker} = this;
-        if (controller._switchData && !this._isCurrent(controller._switchData)) this.finish();
+        const controller = this._controller;
+
+        if (controller._switchData && !this._isCurrent(controller._switchData)) {
+            this.finish();
+        }
+
         this._stop();
         controller._prepareWorkspaceSwitch();
+
         const data = controller._switchData;
+
         data.monitors.forEach(group => (group.reactive = true));
+
         const group = data.monitors.find(({index}) => index === monitor);
         const points = group.getSnapPoints();
         const position = Math.clamp(this._position, 0, points.length - 1);
-        this._pull = 0;
-        tracker.orientation =
+
+        this._overshoot = 0;
+        this._tracker.orientation =
             manager.layout_rows === -1
                 ? Clutter.Orientation.VERTICAL
                 : Clutter.Orientation.HORIZONTAL;
-        tracker.confirmSwipe(group.baseDistance, points, position, Math.round(position));
+        this._tracker.confirmSwipe(group.baseDistance, points, position, Math.round(position));
     }
 
     _endSwipe(target, velocity) {
         const workspace = manager.get_workspace_by_index(Math.round(target));
         const data = this._controller._switchData;
-        if (!data) return;
+
+        if (!data) {
+            return;
+        }
+
         if (workspace && !workspace.active) {
             // Stops gnome animating it too
             data.gestureActivated = true;
@@ -267,7 +331,10 @@ export class Motion {
             );
             data.gestureActivated = false;
         }
-        if (this._controller._switchData === data) this._spring(Math.round(target), velocity);
+
+        if (this._controller._switchData === data) {
+            this._spring(Math.round(target), velocity);
+        }
     }
 
     _interruptSwipe() {
@@ -279,34 +346,50 @@ export class Motion {
 
     _place(position) {
         const {monitors} = this._controller._switchData;
+
         this._position = position;
+
         for (const group of monitors) {
             const within = Math.clamp(position, 0, group._workspaceGroups.length - 1);
             const beyond = Math.round((within - position) * group.baseDistance);
             const isRtl = Clutter.get_default_text_direction() === Clutter.TextDirection.RTL;
+
             group.progress = within;
-            if (manager.layout_rows === -1) group._container.translation_y = beyond;
-            else group._container.translation_x = isRtl ? -beyond : beyond;
+
+            if (manager.layout_rows === -1) {
+                group._container.translation_y = beyond;
+            } else {
+                group._container.translation_x = isRtl ? -beyond : beyond;
+            }
         }
     }
 
     _spring(to, velocity) {
         this._stop();
+
         const {monitors} = this._controller._switchData;
         const [group] = monitors;
         const spring = new Spring({from: this._position, to, velocity});
         const timeline = new Clutter.Timeline({actor: group, duration: GLib.MAXINT32});
+
         this._timeline = timeline;
+
         const speed = 1 / St.Settings.get().slowDownFactor;
+
         this._velocityNow = () => spring.at(timeline.get_elapsed_time() * speed).velocity;
         timeline.connect('new-frame', (_timeline, elapsed) => {
             const {position} = spring.at(elapsed * speed);
             const left = Math.abs(position - to);
+
             if (elapsed > 0 && left * group.baseDistance < 0.5) {
                 this.finish();
                 return;
             }
-            if (left < NEARLY_THERE) monitors.forEach(other => (other.reactive = false));
+
+            if (left < NEARLY_THERE) {
+                monitors.forEach(other => (other.reactive = false));
+            }
+
             this._place(position);
         });
         timeline.start();
@@ -314,6 +397,7 @@ export class Motion {
 
     _fade() {
         const data = this._controller._switchData;
+
         for (const group of data.monitors) {
             group.reactive = false;
             group.ease({
@@ -321,17 +405,24 @@ export class Motion {
                 duration: FADE_MS,
                 mode: Clutter.AnimationMode.EASE_OUT_QUAD,
                 onComplete: () => {
-                    if (this._controller._switchData === data) this.finish();
+                    if (this._controller._switchData === data) {
+                        this.finish();
+                    }
                 },
             });
         }
     }
 
     _stop() {
-        if (!this._timeline) return 0;
+        if (!this._timeline) {
+            return 0;
+        }
+
         const velocity = this._velocityNow();
+
         this._timeline.stop();
         this._timeline = null;
+
         return velocity;
     }
 }

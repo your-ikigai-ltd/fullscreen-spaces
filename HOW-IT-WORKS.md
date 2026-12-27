@@ -17,25 +17,26 @@
 | `windowButtons.js` | Hides the window buttons in fullscreen                                            |
 | `overrides.js`     | Replaces parts of GNOME Shell, see below                                          |
 
-## Things that are different than you'd expect
+## The weird bits
 
-**The maximize button.** Apps draw their own, so there's no way to know for sure that it was clicked. The extension guesses from
-where the pointer is: a window that gets maximized while the pointer is near the corner with the buttons goes fullscreen.
+**The maximize button.** Apps draw their own, so I can't actually tell when you click it. It's a guess really - if a window gets
+maximized while your pointer is near the corner with the buttons, it goes fullscreen instead.
 
-**Browsers.** Chrome hides its toolbar when it's told that it is fullscreen. So the extension only maximizes it, and stretches it
-over the whole screen. F11 is handled by the browser itself: in a space it hides the toolbar, and pressing it again brings it back.
+**Browsers.** Chrome hides its toolbar as soon as it knows it's fullscreen. So I don't tell it, I just maximize it and stretch it over
+the whole screen. F11 still goes to the browser, so in a space that hides the toolbar and pressing it again brings it back.
 
-**Window buttons.** There's no way to hide the buttons of a single window, so in a space the extension takes them out of GNOME's
-`button-layout` setting, which is for all windows, and puts them back when you leave. They stay while a dialog, or a window on
-another monitor, is open beside the fullscreen one. If GNOME crashes in between, they come back the next time the extension starts.
+**Window buttons.** You can't hide the buttons of just one window, so in a space I take them out of GNOME's `button-layout` setting
+and put them back when you leave. That setting is for every window though, so they stay if there's a dialog open, or a window on
+another monitor. If GNOME crashes while they're hidden, they come back the next time the extension starts.
 
-**The lock screen.** GNOME restarts the extension whenever one that was turned on earlier gets turned off, and that happens on
-every lock. Fullscreen windows are easy to find again after that, but a Split View or a stretched browser isn't. Those are kept in
-the `before-restart` setting for a second.
+**The lock screen.** GNOME restarts the extension if one that was turned on before it gets turned off, and that happens every time
+you lock the screen. Fullscreen windows are easy to find again after that, but a Split View or a stretched browser isn't, so those
+get saved in the `before-restart` setting and only count for a second.
 
 ## What it replaces
 
-All of these are private parts of GNOME Shell, so they have to be checked again for each new version of GNOME.
+These are all private parts of GNOME Shell, so any new version of GNOME could break them. Check them again before adding one to
+`shell-version`.
 
 | File            | Replaces                                                                                                                                                                           |
 | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -50,12 +51,12 @@ All of these are private parts of GNOME Shell, so they have to be checked again 
     ./pack.sh
     gnome-extensions install --force dist/*.zip
 
-Then log out and in again, GNOME only loads new code at login.
+Then log out and back in, cause GNOME only loads new code when you log in.
 
-Don't link the extension's folder to your clone. GNOME empties that folder when it installs an update from
-extensions.gnome.org, and it would follow the link and delete your clone, `.git` and all.
+Whatever you do, don't symlink the extension's folder to your clone. GNOME empties that folder when it installs an update from
+extensions.gnome.org, and it'll follow the link and delete your clone, `.git` and all.
 
 ## Making a release
 
-`./pack.sh` puts a zip in `dist`, with only the files that the extension needs. That's the one to upload to
-[extensions.gnome.org](https://extensions.gnome.org/upload/). `media/screenshot.png` is there for the page of the extension.
+Run `./pack.sh` and you'll get a zip in `dist` with only the files it needs, that's the one to upload to
+[extensions.gnome.org](https://extensions.gnome.org/upload/). `media/screenshot.png` is for the extension's page on there.

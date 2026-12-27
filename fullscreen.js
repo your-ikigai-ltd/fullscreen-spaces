@@ -22,55 +22,79 @@ export class Fullscreen {
 
     destroy() {
         Meta.keybindings_set_custom_handler('toggle-fullscreen', null);
+
         const laters = global.compositor.get_laters();
+
         this._laters.forEach(id => laters.remove(id));
         this._laters.clear();
     }
 
-    make(window, from = null) {
-        const record = this._spaces.windows.get(window);
-        record.from = from;
-        if (hidesToolbar(window)) this._fill(window, record);
-        else window.make_fullscreen();
-        record.from = null;
+    make(window, startFrame = null) {
+        const record = this._spaces.recordByWindow.get(window);
+
+        record.startFrame = startFrame;
+
+        if (hidesToolbar(window)) {
+            this._fill(window, record);
+        } else {
+            window.make_fullscreen();
+        }
+
+        record.startFrame = null;
     }
 
     unmake(window) {
-        if (this._spaces.windows.get(window)?.fill) this.unfill(window);
-        else window.unmake_fullscreen();
+        if (this._spaces.recordByWindow.get(window)?.fill) {
+            this.unfill(window);
+        } else {
+            window.unmake_fullscreen();
+        }
     }
 
     _fill(window, record) {
-        if (record.fill) return;
-        const {_spaces: spaces} = this;
+        if (record.fill) {
+            return;
+        }
+
         Main.wm._sizeChangeWindowDone(global.window_manager, window.get_compositor_private());
-        const slides = spaces.transitions.startSlide(window, Meta.SizeChange.FULLSCREEN);
-        const frame = record.from ?? (window.is_maximized() ? null : window.get_frame_rect());
+
+        const slides = this._spaces.transitions.startSlide(window, Meta.SizeChange.FULLSCREEN);
+        const frame = record.startFrame ?? (window.is_maximized() ? null : window.get_frame_rect());
+
         record.fill = new Fill(window, frame);
-        spaces.quietly(slides, () => record.fill.place());
-        this.update(true);
-        spaces.queueSync();
+        this._spaces.withoutAnimations(slides, () => record.fill.place());
+        this.emitChanged(true);
+        this._spaces.queueUpdate();
     }
 
     unfill(window) {
-        const {_spaces: spaces} = this;
-        const record = spaces.windows.get(window);
+        const record = this._spaces.recordByWindow.get(window);
         const {frame} = record.fill;
-        if (window.fullscreen) window.unmake_fullscreen();
+
+        if (window.fullscreen) {
+            window.unmake_fullscreen();
+        }
+
         Main.wm._sizeChangeWindowDone(global.window_manager, window.get_compositor_private());
         this.dropFill(record);
-        const slides = spaces.transitions.startSlide(window, Meta.SizeChange.UNFULLSCREEN);
+
+        const slides = this._spaces.transitions.startSlide(window, Meta.SizeChange.UNFULLSCREEN);
+
         if (frame) {
-            spaces.quietly(slides, () => window.unmaximize());
+            this._spaces.withoutAnimations(slides, () => window.unmaximize());
             // Switching workspace makes it forget its old size, so this sets it again after
-            record.splitFrame ??= frame;
-            if (!spaces.byWindow.has(window)) spaces.restoreFrame(window, record);
+            record.frameToRestore ??= frame;
+
+            if (!this._spaces.spaceByWindow.has(window)) {
+                this._spaces.restoreFrame(window, record);
+            }
         } else {
             const {x, y, width, height} = window.get_frame_rect();
             window.move_resize_frame(false, x, y, width, height);
         }
-        this.update(true);
-        spaces.queueSync();
+
+        this.emitChanged(true);
+        this._spaces.queueUpdate();
     }
 
     dropFill(record) {
@@ -78,10 +102,14 @@ export class Fullscreen {
         record.fill = null;
     }
 
-    covers(index) {
-        if (index === Main.layoutManager.primaryIndex && this._spaces.splitView.active) return true;
+    coversMonitor(index) {
+        if (index === Main.layoutManager.primaryIndex && this._spaces.splitView.active) {
+            return true;
+        }
+
         const workspace = manager.get_active_workspace();
-        return [...this._spaces.windows].some(
+
+        return [...this._spaces.recordByWindow].some(
             ([window, {fill}]) =>
                 fill &&
                 !window.minimized &&
@@ -90,73 +118,117 @@ export class Fullscreen {
         );
     }
 
-    update(changed = false) {
-        if (
-            changed ||
-            [...this._spaces.byWindow.values()].some(({split}) => split) ||
-            [...this._spaces.windows.values()].some(({fill}) => fill)
-        )
+    // Gnome only knows about real fullscreen, so tell it when a split or browser could've changed that
+    emitChanged(force = false) {
+        const hasSplit = [...this._spaces.spaceByWindow.values()].some(({split}) => split);
+        const hasFill = [...this._spaces.recordByWindow.values()].some(({fill}) => fill);
+
+        if (force || hasSplit || hasFill) {
             global.display.emit('in-fullscreen-changed');
+        }
     }
 
     // Just for browsers, cause you can't call gnome's own handler from here
-    syncShortcut() {
+    updateShortcut() {
         const {focus_window: focus} = global.display;
+        const isBrowser = focus && hidesToolbar(focus);
+
         Meta.keybindings_set_custom_handler(
             'toggle-fullscreen',
-            focus && hidesToolbar(focus) ? (_display, window) => this._toggle(window) : null,
+            isBrowser ? (_display, window) => this._toggle(window) : null,
         );
     }
 
     _toggle(window) {
-        const {_spaces: spaces} = this;
-        if (spaces.splitView.of(window)) {
+        if (this._spaces.splitView.of(window)) {
             window.maximize();
-            spaces.queueSync();
-        } else if (window.fullscreen) window.unmake_fullscreen();
-        else if (spaces.windows.get(window)?.fill) this.unfill(window);
-        else if (spaces.windows.has(window)) this.make(window);
+            this._spaces.queueUpdate();
+        } else if (window.fullscreen) {
+            window.unmake_fullscreen();
+        } else if (this._spaces.recordByWindow.get(window)?.fill) {
+            this.unfill(window);
+        } else if (this._spaces.recordByWindow.has(window)) {
+            this.make(window);
+        }
     }
 
-    onMaximized(window, record) {
+    onMaximizedChanged(window, record) {
         const {dragging} = this._spaces;
-        if (record.fill) {
-            if (!window.is_maximized() && !dragging)
-                this._later(window, () => {
-                    if (record.fill && !window.is_maximized()) this.unfill(window);
-                });
+
+        if (dragging) {
             return;
         }
-        if (!record.shown || !window.is_maximized() || dragging || !this._pointerOnButtons(window))
+
+        if (record.fill) {
+            this._unfillIfUnmaximized(window, record);
+        } else if (record.shown && window.is_maximized() && this._pointerOnButtons(window)) {
+            this._toggleInstead(window);
+        }
+    }
+
+    _unfillIfUnmaximized(window, record) {
+        if (window.is_maximized()) {
             return;
-        const {fullscreen} = window;
-        const from = window.get_frame_rect();
+        }
+
         this._later(window, () => {
-            if (!window.is_maximized() || window.fullscreen !== fullscreen) return;
-            if (fullscreen || !hidesToolbar(window)) window.unmaximize();
-            if (fullscreen) window.unmake_fullscreen();
-            else this.make(window, from);
+            if (record.fill && !window.is_maximized()) {
+                this.unfill(window);
+            }
+        });
+    }
+
+    // The maximize button was clicked, so undo that and go in or out of fullscreen
+    _toggleInstead(window) {
+        const wasFullscreen = window.fullscreen;
+        const startFrame = window.get_frame_rect();
+
+        this._later(window, () => {
+            if (!window.is_maximized() || window.fullscreen !== wasFullscreen) {
+                return;
+            }
+
+            if (wasFullscreen || !hidesToolbar(window)) {
+                window.unmaximize();
+            }
+
+            if (wasFullscreen) {
+                window.unmake_fullscreen();
+            } else {
+                this.make(window, startFrame);
+            }
         });
     }
 
     _later(window, action) {
         const id = global.compositor.get_laters().add(Meta.LaterType.BEFORE_REDRAW, () => {
             this._laters.delete(id);
-            if (this._spaces.windows.has(window)) action();
+
+            if (this._spaces.recordByWindow.has(window)) {
+                action();
+            }
+
             return GLib.SOURCE_REMOVE;
         });
+
         this._laters.add(id);
     }
 
     _pointerOnButtons(window) {
         const [x, y, state] = global.get_pointer();
         const {BUTTON1_MASK, MOD1_MASK, MOD4_MASK, SUPER_MASK} = Clutter.ModifierType;
+
         // The button's already up after a click, but not on the 2nd press of a double click
-        if (state & (BUTTON1_MASK | MOD1_MASK | MOD4_MASK | SUPER_MASK)) return false;
+        if (state & (BUTTON1_MASK | MOD1_MASK | MOD4_MASK | SUPER_MASK)) {
+            return false;
+        }
+
         const frame = window.get_frame_rect();
-        const onLeft = this._spaces.windowButtons.layout.split(':')[0].includes('maximize');
-        const fromSide = onLeft ? x - frame.x : frame.x + frame.width - x;
+        const [leftButtons] = this._spaces.windowButtons.layout.split(':');
+        const fromLeft = x - frame.x;
+        const fromSide = leftButtons.includes('maximize') ? fromLeft : frame.width - fromLeft;
         const fromTop = y - frame.y;
+
         return (
             fromSide >= 0 && fromSide <= BUTTONS_WIDTH && fromTop >= 0 && fromTop <= BUTTONS_HEIGHT
         );

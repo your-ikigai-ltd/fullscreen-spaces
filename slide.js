@@ -39,6 +39,7 @@ export const Slide = GObject.registerClass(
             const actor = window.get_compositor_private();
             const before = {frame: window.get_frame_rect(), buffer: window.get_buffer_rect()};
             const picture = actor.paint_to_content(before.buffer);
+
             super({
                 style_class: 'workspace-animation',
                 clip_to_allocation: true,
@@ -67,20 +68,29 @@ export const Slide = GObject.registerClass(
             this.add_child(entering ? this._before : this._after);
             this.add_child(entering ? this._after : this._before);
             this.add_child(new WorkspaceGroup(null, monitor, null));
+
             if (panel) {
-                const actors = desktopActors();
-                const pictures = picturesOf(actors, monitor);
-                pictures.set_position(0, 0);
-                (panel === 'slides' ? this._desktop : this).add_child(pictures);
-                actors.forEach(actor => (actor.opacity = 0));
-                this.connect('destroy', () => actors.forEach(actor => (actor.opacity = 255)));
+                this._addPanel(panel === 'slides' ? this._desktop : this);
             }
 
             this._place();
             Main.uiGroup.insert_child_above(this, Main.layoutManager.panelBox);
             global.compositor.disable_unredirect();
+            this._connectSignals();
+        }
 
-            window.connectObject(
+        _addPanel(parent) {
+            const actors = desktopActors();
+            const pictures = picturesOf(actors, this._monitor);
+
+            pictures.set_position(0, 0);
+            parent.add_child(pictures);
+            actors.forEach(actor => (actor.opacity = 0));
+            this.connect('destroy', () => actors.forEach(actor => (actor.opacity = 255)));
+        }
+
+        _connectSignals() {
+            this.window.connectObject(
                 'size-changed',
                 () => this._startWhenRedrawn(),
                 'unmanaged',
@@ -92,13 +102,18 @@ export const Slide = GObject.registerClass(
                 this._limitId = 0;
                 this._start();
             });
-            this.connect('destroy', () => {
-                if (this._limitId) GLib.source_remove(this._limitId);
-                this._limitId = 0;
-                window.disconnectObject(this);
-                Main.overview.disconnectObject(this);
-                global.compositor.enable_unredirect();
-            });
+            this.connect('destroy', () => this._onDestroy());
+        }
+
+        _onDestroy() {
+            if (this._limitId) {
+                GLib.source_remove(this._limitId);
+            }
+
+            this._limitId = 0;
+            this.window.disconnectObject(this);
+            Main.overview.disconnectObject(this);
+            global.compositor.enable_unredirect();
         }
 
         get progress() {
@@ -112,14 +127,19 @@ export const Slide = GObject.registerClass(
         }
 
         _startWhenRedrawn() {
-            const fills = this.window
-                .get_frame_rect()
-                .equal(global.display.get_monitor_geometry(this._monitor.index));
-            if (fills === this._entering) this._start();
+            const monitorRect = global.display.get_monitor_geometry(this._monitor.index);
+            const isFullscreen = this.window.get_frame_rect().equal(monitorRect);
+
+            if (isFullscreen === this._entering) {
+                this._start();
+            }
         }
 
         _start() {
-            if (this._started) return;
+            if (this._started) {
+                return;
+            }
+
             this._started = true;
             this.ease_property('progress', 1, {
                 duration: SLIDE_MS,
@@ -129,10 +149,13 @@ export const Slide = GObject.registerClass(
         }
 
         _place() {
-            const {_monitor: monitor, _from: from, _progress: progress} = this;
+            const monitor = this._monitor;
+            const from = this._from;
+            const progress = this._progress;
             const away = this._entering ? progress : 1 - progress;
             const spacing =
                 WORKSPACE_SPACING * St.ThemeContext.get_for_stage(global.stage).scale_factor;
+
             this._desktop.translation_x = Math.round(this._side * away * (monitor.width + spacing));
 
             const after = {
@@ -146,18 +169,24 @@ export const Slide = GObject.registerClass(
                 width: lerp(from.width, to.width, progress),
                 height: lerp(from.height, to.height, progress),
             };
+
             this._fit(this._before, this._beforeRects, target);
             this._fit(this._after, after, target);
 
             const faded = Math.min(1, 2 * progress);
-            if (this._entering) this._after.opacity = Math.round(255 * faded);
-            else this._before.opacity = Math.round(255 * (1 - faded));
+
+            if (this._entering) {
+                this._after.opacity = Math.round(255 * faded);
+            } else {
+                this._before.opacity = Math.round(255 * (1 - faded));
+            }
         }
 
         // Buffer includes the shadow, frame doesn't
         _fit(picture, {frame, buffer}, target) {
-            const scaleX = target.width / frame.width,
-                scaleY = target.height / frame.height;
+            const scaleX = target.width / frame.width;
+            const scaleY = target.height / frame.height;
+
             picture.set({
                 translation_x: target.x + (buffer.x - frame.x) * scaleX,
                 translation_y: target.y + (buffer.y - frame.y) * scaleY,

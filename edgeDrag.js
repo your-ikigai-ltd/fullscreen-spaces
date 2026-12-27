@@ -34,59 +34,85 @@ export class EdgeDrag {
 
     _begin(window, op) {
         this._end();
+
         if (
             ![Meta.GrabOp.MOVING, Meta.GrabOp.MOVING_UNCONSTRAINED].includes(op) ||
             window.on_all_workspaces ||
             !this._canCarry(window)
-        )
+        ) {
             return;
-        let held = 0,
-            side = 0;
+        }
+
+        let held = 0;
+        let side = 0;
+
         this._pollId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, POLL_MS, () => {
-            const at = this._edgeAt(...global.get_pointer());
-            held = at !== 0 && at === side ? held + POLL_MS : 0;
-            side = at;
+            const touched = this._edgeAt(...global.get_pointer());
+
+            held = touched !== 0 && touched === side ? held + POLL_MS : 0;
+            side = touched;
+
             if (held >= DWELL_MS) {
                 held = 0;
                 this._carry(window, side);
             }
+
             return GLib.SOURCE_CONTINUE;
         });
     }
 
     _end() {
-        if (this._pollId) GLib.source_remove(this._pollId);
+        if (this._pollId) {
+            GLib.source_remove(this._pollId);
+        }
+
         this._pollId = 0;
     }
 
+    // -1 is the left edge, 1 is the right one and 0 is neither
     _edgeAt(x, y) {
         const {
             monitors,
             primaryMonitor: {x: left, y: top, width, height},
         } = Main.layoutManager;
-        if (y < top || y >= top + height) return 0;
-        const side = x === left ? -1 : x === left + width - 1 ? 1 : 0;
+
+        if (y < top || y >= top + height) {
+            return 0;
+        }
+
+        let side = 0;
+
+        if (x === left) {
+            side = -1;
+        } else if (x === left + width - 1) {
+            side = 1;
+        }
+
         const beyond = x + side;
-        const goesOn = monitors.some(
+        const hasMonitorBeyond = monitors.some(
             other =>
                 beyond >= other.x &&
                 beyond < other.x + other.width &&
                 y >= other.y &&
                 y < other.y + other.height,
         );
-        return goesOn ? 0 : side;
+
+        return hasMonitorBeyond ? 0 : side;
     }
 
     _carry(window, side) {
-        const step =
-            Clutter.get_default_text_direction() === Clutter.TextDirection.RTL ? -side : side;
+        const isRtl = Clutter.get_default_text_direction() === Clutter.TextDirection.RTL;
+        const step = isRtl ? -side : side;
         let index = manager.get_active_workspace_index() + step;
+
         while (index >= 0 && index < manager.n_workspaces) {
             const workspace = manager.get_workspace_by_index(index);
+
             if (!this._isSpace(workspace)) {
                 Main.wm.actionMoveWindow(window, workspace);
                 return;
             }
+
             index += step;
         }
     }

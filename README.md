@@ -1,23 +1,23 @@
 # Fullscreen Spaces
 
-Every fullscreen window gets a workspace of its own, right beside the desktop it came from. Swipe to it, swipe back, and it's
-gone again when you leave fullscreen. If you've used Spaces on macOS, you already know how it works.
+I'm moving from macOS to Linux and the one thing I really missed was Spaces, so I made this. Make a window fullscreen and it gets
+its own workspace right next to your desktop - swipe over to it, swipe back, and it's gone when you leave fullscreen.
 
 ![Making a window fullscreen, swiping to the desktop and back, and picking a space in the overview](media/hero.gif)
 
 ## Install
 
-You need GNOME 51. It's not on extensions.gnome.org yet, so for now:
+You'll need GNOME 51. It's not on extensions.gnome.org yet, so for now you have to install it yourself:
 
     git clone https://github.com/your-ikigai-ltd/fullscreen-spaces.git
     cd fullscreen-spaces
     ./pack.sh
     gnome-extensions install --force dist/*.zip
 
-Log out and in again, then turn it on in the Extensions app.
+Then log out and back in, and turn it on in the Extensions app.
 
-GNOME has no fullscreen shortcut by default. Open the extension's settings to pick one, <kbd>Super</kbd>+<kbd>F</kbd> is a good
-choice.
+GNOME doesn't come with a fullscreen shortcut, so pick one in the extension's settings. I'd go with
+<kbd>Super</kbd>+<kbd>F</kbd>.
 
 ## How to use it
 
@@ -33,57 +33,60 @@ choice.
 
 ### Fullscreen windows
 
-Click maximize and the window slides into a space of its own. Leave fullscreen, minimize or close it and you're back on the
-desktop it came from.
+Click maximize and the window slides off into its own space. Leave fullscreen, minimize it or close it and you're back on the
+desktop you came from.
 
 ![Clicking maximize, then going back and forth with Super+F](media/fullscreen.gif)
 
 ### Swiping
 
-Spaces follow your fingers and keep their speed when you let go. You can swipe again before they've come to rest.
+It follows your fingers and keeps going at the same speed when you let go. You don't have to wait for it to stop either, just
+swipe again.
 
 ![Swiping through three spaces and flicking back](media/swipe.gif)
 
 ### The top bar
 
-Push the pointer against the top of the screen and the bar comes down, with the window moving out of its way. It has buttons to
-leave fullscreen and to close the window.
+Push the pointer against the top of the screen and the bar comes down. The window moves down with it, so it doesn't cover your
+tabs. There's a button to leave fullscreen and one to close the window.
 
 ![The top bar coming down over a fullscreen window](media/topbar.gif)
 
 ### Split View
 
-In the overview, drag a window on to the left or right half of a fullscreen one. Drag the divider to resize, double-click it for
-equal halves, or drag a title bar to the other side to swap them.
+In the overview, drag a window on to the left or right half of a fullscreen one and they'll share the space. You can drag the
+divider to resize them, or double-click it to make them equal again. To swap them round, just drag one over to the other side by
+its title bar.
 
 ![Dragging a window on to a fullscreen one and moving the divider](media/split.gif)
 
 ### All your spaces
 
-The bar at the top of the overview has all your desktops and fullscreen windows. Click one to go there, drag to reorder, and use
-**+** to add a desktop. Desktops stay until you remove them, also after logging in again.
+All your desktops and fullscreen windows are in the bar at the top of the overview. Click one to go to it, drag them around to
+reorder them, or hit **+** for another desktop. Desktops stick around until you remove them, even after logging out.
 
 ![Adding, moving and removing a desktop in the overview](media/overview.gif)
 
 ## Settings
 
-- **Fullscreen Shortcut** is the same one as in GNOME's own keyboard settings.
-- **Keep Desktops** is on by default. Turn it off to have GNOME add and remove desktops as needed.
-- **New Windows Go Fullscreen** gives new windows of a fullscreen app a space too. Turn it off to have them open on the desktop.
+- **Fullscreen Shortcut** - it's the same one as in GNOME's keyboard settings, so change it in either place
+- **Keep Desktops** - on by default, turn it off if you'd rather have GNOME add and remove desktops for you
+- **New Windows Go Fullscreen** - if an app is fullscreen, its new windows get their own space too. Turn it off and they'll open on
+  the desktop
 
 ## Good to know
 
-- **No maximize button?** GNOME only shows the close button on some systems. You can turn the others on in Tweaks, under Windows.
-- **Chrome** keeps its tabs and address bar in fullscreen, and so do Chromium, Brave, Edge and Vivaldi. Press
-  <kbd>F11</kbd> to hide them.
-- **Second monitors** stay as they are, unless you've set workspaces to span all displays. GNOME only has one row of workspaces
-  for all monitors.
-- **Logging out** closes your fullscreen spaces, but the lock screen doesn't.
-- **On Ubuntu**, this lets the Dock come out over fullscreen windows:
+- Can't see a maximize button? Some systems only show the close button, but you can turn the others on in Tweaks, under Windows
+- Chrome keeps its tabs and address bar in fullscreen, and so do Chromium, Brave, Edge and Vivaldi. Press <kbd>F11</kbd> if you
+  want them gone
+- It only does your main monitor, unless you've set workspaces to span all displays. GNOME has one row of workspaces for all of
+  your monitors, so I can't really give each one its own
+- Logging out closes your fullscreen spaces, but locking the screen doesn't
+- If you're on Ubuntu and want the Dock to come out over fullscreen windows, run this:
 
       gsettings set org.gnome.shell.extensions.dash-to-dock autohide-in-fullscreen true
 
-Curious how it works, or want to change something? Have a look at [HOW-IT-WORKS.md](HOW-IT-WORKS.md).
+If you want to change something, or you're just wondering how it works, it's all in [HOW-IT-WORKS.md](HOW-IT-WORKS.md).
 
 ## Licence
 

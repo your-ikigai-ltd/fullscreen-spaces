@@ -43,9 +43,12 @@ const Space = GObject.registerClass(
             this._delegate = this;
 
             const monitor = Main.layoutManager.primaryMonitor;
+
             this._thumbnail = new WorkspaceThumbnail(workspace, monitor.index);
             this._thumbnail.setPorthole(monitor.x, monitor.y, monitor.width, monitor.height);
+
             const background = new WorkspaceBackground(workspace, monitor);
+
             background.set_position(monitor.x, monitor.y);
             this._thumbnail._contents.insert_child_at_index(background, 0);
             Shell.util_set_hidden_from_pick(this._thumbnail, true);
@@ -60,10 +63,13 @@ const Space = GObject.registerClass(
             });
             this._button.connect('clicked', () => this._bar.onButton(workspace));
             this.label_actor = this._label;
-            for (const child of [this._thumbnail, this._ring, this._label, this._button])
+
+            for (const child of [this._thumbnail, this._ring, this._label, this._button]) {
                 this.add_child(child);
+            }
 
             const click = new Clutter.ClickGesture();
+
             click.connect('recognize', () => this._bar.goTo(workspace));
             this.add_action(click);
             this._draggable = DND.makeDraggable(this);
@@ -75,8 +81,8 @@ const Space = GObject.registerClass(
                 this.dragged = false;
                 this.opacity = 255;
             });
-            this.connect('notify::hover', () => this.syncButton());
-            this.syncOpen();
+            this.connect('notify::hover', () => this.updateButton());
+            this.updateThumbnail();
         }
 
         get presence() {
@@ -90,19 +96,25 @@ const Space = GObject.registerClass(
             this.queue_relayout();
         }
 
-        sync({name, isSpace}) {
+        update({name, isSpace}) {
             this._label.text = name;
             this.accessible_name = name;
             this._isSpace = isSpace;
             this._icon.icon_name = isSpace ? 'view-restore-symbolic' : 'window-close-symbolic';
             this._button.accessible_name = isSpace ? 'Leave Fullscreen' : 'Remove Desktop';
-            if (this.workspace.active) this._label.add_style_class_name('current');
-            else this._label.remove_style_class_name('current');
-            this.syncButton();
+
+            if (this.workspace.active) {
+                this._label.add_style_class_name('current');
+            } else {
+                this._label.remove_style_class_name('current');
+            }
+
+            this.updateButton();
         }
 
-        syncOpen() {
+        updateThumbnail() {
             const {open} = this._bar;
+
             this._thumbnail.opacity = Math.round(255 * open);
             this._ring.visible = open > 0;
             this.queue_relayout();
@@ -115,22 +127,30 @@ const Space = GObject.registerClass(
         }
 
         set isTarget(isTarget) {
-            if (isTarget) this._ring.add_style_class_name('drop-target');
-            else this._ring.remove_style_class_name('drop-target');
-            this._bar.syncCurrent();
+            if (isTarget) {
+                this._ring.add_style_class_name('drop-target');
+            } else {
+                this._ring.remove_style_class_name('drop-target');
+            }
+
+            this._bar.updateRings();
         }
 
-        syncButton() {
-            const shows =
+        updateButton() {
+            const isShown =
                 this.hover &&
                 this._bar.open > 0.5 &&
                 !this.dragged &&
                 this._bar.hasButton(this._isSpace);
-            if (shows) this._button.show();
+
+            if (isShown) {
+                this._button.show();
+            }
+
             this._button.ease({
-                opacity: shows ? 255 : 0,
+                opacity: isShown ? 255 : 0,
                 duration: HOVER_MS,
-                onComplete: () => (this._button.visible = shows),
+                onComplete: () => (this._button.visible = isShown),
             });
         }
 
@@ -151,12 +171,14 @@ const Space = GObject.registerClass(
                 this._bar.goTo(this.workspace);
                 return Clutter.EVENT_STOP;
             }
+
             return super.vfunc_key_press_event(event);
         }
 
         vfunc_get_preferred_width() {
             const [, label] = this._label.get_preferred_width(-1);
             const width = this._presence * lerp(label, this._bar.thumbnailSize[0], this._bar.open);
+
             return [width, width];
         }
 
@@ -167,11 +189,13 @@ const Space = GObject.registerClass(
                 this._bar.thumbnailSize[1] + LABEL_GAP + label,
                 this._bar.open,
             );
+
             return [height, height];
         }
 
         vfunc_allocate(box) {
             this.set_allocation(box);
+
             const {
                 open,
                 thumbnailSize: [fullWidth, fullHeight],
@@ -180,6 +204,7 @@ const Space = GObject.registerClass(
             const [width, height] = box.get_size();
             const place = (actor, x, y, w, h) => {
                 const child = new Clutter.ActorBox();
+
                 child.set_origin(Math.round(x), Math.round(y));
                 child.set_size(Math.round(w), Math.round(h));
                 actor.allocate(child);
@@ -188,6 +213,7 @@ const Space = GObject.registerClass(
             const [, labelHeight] = this._label.get_preferred_height(-1);
             const shown = open === 0 ? [0, 0] : [fullWidth * lerp(0.6, 1, open), fullHeight * open];
             const left = (width - shown[0]) / 2;
+
             // Don't show or hide anything in here, it breaks the whole overview layout
             this._thumbnail.setScale(shown[0] / monitor.width, shown[1] / monitor.height);
             place(this._thumbnail, left, 0, ...shown);
@@ -199,8 +225,10 @@ const Space = GObject.registerClass(
                 Math.min(labelWidth, Math.max(width, fullWidth)),
                 labelHeight,
             );
+
             const [, buttonWidth] = this._button.get_preferred_width(-1);
             const [, buttonHeight] = this._button.get_preferred_height(-1);
+
             place(
                 this._button,
                 left - buttonWidth / 3,
@@ -247,15 +275,26 @@ export const SpacesBar = GObject.registerClass(
             });
             this._add.connect('clicked', () => model.desktops.add());
             this.add_child(this._add);
+            this._replaceThumbnails();
+            this._connectSignals();
 
+            if (Main.overview.visible) {
+                this._fill();
+            }
+        }
+
+        _replaceThumbnails() {
             this._controls = Main.overview._overview.controls;
             this._replaced = this._controls._thumbnailsBox;
             this._controls.insert_child_above(this, this._replaced);
             this._replaced.hide();
             this._controls._thumbnailsBox = this;
             this._controls.layout_manager._workspacesThumbnails = this;
+        }
+
+        _connectSignals() {
             this._adjustment = this._controls._workspaceAdjustment;
-            this._adjustment.connectObject('notify::value', () => this.syncCurrent(), this);
+            this._adjustment.connectObject('notify::value', () => this.updateRings(), this);
 
             Main.overview.connectObject(
                 'showing',
@@ -278,24 +317,25 @@ export const SpacesBar = GObject.registerClass(
             );
             manager.connectObject(
                 'notify::n-workspaces',
-                () => this.sync(),
+                () => this.updateSpaces(),
                 'workspaces-reordered',
-                () => this.sync(),
+                () => this.updateSpaces(),
                 'active-workspace-changed',
-                () => this.sync(),
+                () => this.updateSpaces(),
                 this,
             );
             Main.layoutManager.overviewGroup.connectObject(
                 'captured-event',
                 (_actor, event) => {
-                    if (event.type() === Clutter.EventType.MOTION)
+                    if (event.type() === Clutter.EventType.MOTION) {
                         this._onPointer(event.get_coords()[1]);
+                    }
+
                     return Clutter.EVENT_PROPAGATE;
                 },
                 this,
             );
             this.connect('destroy', () => this._onDestroy());
-            if (Main.overview.visible) this._fill();
         }
 
         _onDestroy() {
@@ -304,11 +344,16 @@ export const SpacesBar = GObject.registerClass(
                 manager,
                 Main.layoutManager.overviewGroup,
                 this._adjustment,
-            ])
+            ]) {
                 object.disconnectObject(this);
+            }
+
             this._controls._thumbnailsBox = this._replaced;
             this._controls.layout_manager._workspacesThumbnails = this._replaced;
-            if (Main.overview.visible) this._controls._updateThumbnailsBox();
+
+            if (Main.overview.visible) {
+                this._controls._updateThumbnailsBox();
+            }
         }
 
         get shouldShow() {
@@ -326,7 +371,7 @@ export const SpacesBar = GObject.registerClass(
         set open(open) {
             this._open = open;
             this.notify('open');
-            this._spaces.forEach(space => space.syncOpen());
+            this._spaces.forEach(space => space.updateThumbnail());
             this.queue_relayout();
         }
 
@@ -335,30 +380,42 @@ export const SpacesBar = GObject.registerClass(
             const count = Math.max(1, this._spaces.length);
             const room = width - 2 * (this._add.width + SPACING) - SPACING * count;
             const thumbnail = Math.min(width * THUMBNAIL_PART, room / count);
+
             return [thumbnail, (thumbnail * height) / width];
         }
 
         _setOpen(isOpen) {
-            if (this._isOpen === isOpen) return;
+            if (this._isOpen === isOpen) {
+                return;
+            }
+
             this._isOpen = isOpen;
             this.ease_property('open', isOpen ? 1 : 0, {
                 duration: OPEN_MS,
                 mode: Clutter.AnimationMode.EASE_OUT_QUAD,
-                onComplete: () => this._spaces.forEach(space => space.syncButton()),
+                onComplete: () => this._spaces.forEach(space => space.updateButton()),
             });
         }
 
         _onPointer(y) {
             const [, top] = this.get_transformed_position();
-            if (y <= top + this.height) this._setOpen(true);
-            else if (y > top + this.height + MARGIN && this._drags === 0) this._setOpen(false);
+
+            if (y <= top + this.height) {
+                this._setOpen(true);
+            } else if (y > top + this.height + MARGIN && this._drags === 0) {
+                this._setOpen(false);
+            }
         }
 
         _onDrag(change) {
             this._drags = Math.max(0, this._drags + change);
             this._target = null;
-            if (this._drags > 0) this._setOpen(true);
-            else this._onPointer(global.get_pointer()[1]);
+
+            if (this._drags > 0) {
+                this._setOpen(true);
+            } else {
+                this._onPointer(global.get_pointer()[1]);
+            }
         }
 
         _fill() {
@@ -367,7 +424,7 @@ export const SpacesBar = GObject.registerClass(
             this.remove_transition('open');
             this.open = 0;
             this._isFilled = true;
-            this.sync(false);
+            this.updateSpaces(false);
         }
 
         _clear() {
@@ -378,65 +435,102 @@ export const SpacesBar = GObject.registerClass(
             this._spaces = [];
         }
 
-        sync(animate = true) {
-            if (!this._isFilled) return;
-            const {desktops} = this._model;
+        updateSpaces(animate = true) {
+            if (!this._isFilled) {
+                return;
+            }
+
             const all = workspaces();
-            const before = new Map(this._spaces.map(space => [space, space.x]));
+            const oldPositions = new Map(this._spaces.map(space => [space, space.x]));
+
+            this._removeOldSpaces(all);
+            this._addNewSpaces(all, animate);
+            this._sortSpaces(all);
+
             for (const space of this._spaces) {
-                if (!all.includes(space.workspace) && !space.isLeaving) {
-                    space.isLeaving = true;
-                    space.reactive = false;
-                    space._thumbnail.workspaceRemoved();
-                    space.ease_property('presence', 0, {
-                        duration: OPEN_MS,
-                        mode: Clutter.AnimationMode.EASE_OUT_QUAD,
-                        onComplete: () => {
-                            this._spaces = this._spaces.filter(other => other !== space);
-                            space.destroy();
-                        },
-                    });
+                const index = all.indexOf(space.workspace);
+                if (index === -1) {
+                    continue;
+                }
+
+                const hasMoved = space.lastIndex !== undefined && space.lastIndex !== index;
+
+                space.lastIndex = index;
+                space.update({
+                    name: this._model.nameOf(space.workspace),
+                    isSpace: this._model.isSpace(space.workspace),
+                });
+
+                if (hasMoved && animate) {
+                    space.cameFrom = oldPositions.get(space);
                 }
             }
+
+            this._add.visible = this._model.desktops.canChange;
+            this._add.reactive = this._model.desktops.canAdd;
+            this.updateRings();
+            this.queue_relayout();
+        }
+
+        _removeOldSpaces(all) {
+            for (const space of this._spaces) {
+                if (all.includes(space.workspace) || space.isLeaving) {
+                    continue;
+                }
+
+                space.isLeaving = true;
+                space.reactive = false;
+                space._thumbnail.workspaceRemoved();
+                space.ease_property('presence', 0, {
+                    duration: OPEN_MS,
+                    mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+                    onComplete: () => {
+                        this._spaces = this._spaces.filter(other => other !== space);
+                        space.destroy();
+                    },
+                });
+            }
+        }
+
+        _addNewSpaces(all, animate) {
             for (const workspace of all) {
-                if (this._spaces.some(space => space.workspace === workspace)) continue;
+                if (this._spaces.some(space => space.workspace === workspace)) {
+                    continue;
+                }
+
                 const space = new Space(this, workspace, animate ? 0 : 1);
+
                 this.add_child(space);
                 this._spaces.push(space);
-                if (animate)
+
+                if (animate) {
                     space.ease_property('presence', 1, {
                         duration: OPEN_MS,
                         mode: Clutter.AnimationMode.EASE_OUT_QUAD,
                     });
+                }
             }
-            const placeOf = space => {
-                const at = all.indexOf(space.workspace);
-                return at === -1 ? space.lastPlace - 0.5 : at;
-            };
-            this._spaces.sort((a, b) => placeOf(a) - placeOf(b));
-            for (const space of this._spaces) {
-                const at = all.indexOf(space.workspace);
-                if (at === -1) continue;
-                const moved = space.lastPlace !== undefined && space.lastPlace !== at;
-                space.lastPlace = at;
-                space.sync({
-                    name: this._model.nameOf(space.workspace),
-                    isSpace: this._model.isSpace(space.workspace),
-                });
-                if (moved && animate) space.cameFrom = before.get(space);
-            }
-            this._add.visible = desktops.canChange;
-            this._add.reactive = desktops.canAdd;
-            this.syncCurrent();
-            this.queue_relayout();
         }
 
-        syncCurrent() {
+        // Ones that are on their way out stay where they were
+        _sortSpaces(all) {
+            const placeOf = space => {
+                const index = all.indexOf(space.workspace);
+
+                return index === -1 ? space.lastIndex - 0.5 : index;
+            };
+
+            this._spaces.sort((a, b) => placeOf(a) - placeOf(b));
+        }
+
+        updateRings() {
             const all = workspaces();
+
             for (const space of this._spaces) {
-                const at = all.indexOf(space.workspace);
-                space.current =
-                    at === -1 ? 0 : Math.max(0, 1 - Math.abs(this._adjustment.value - at));
+                const index = all.indexOf(space.workspace);
+                const distance = Math.abs(this._adjustment.value - index);
+
+                space.current = index === -1 ? 0 : Math.max(0, 1 - distance);
             }
         }
 
@@ -445,27 +539,48 @@ export const SpacesBar = GObject.registerClass(
         }
 
         onButton(workspace) {
-            if (this._model.isSpace(workspace)) this._model.leave(workspace);
-            else this._model.desktops.remove(workspace);
+            if (this._model.isSpace(workspace)) {
+                this._model.leave(workspace);
+            } else {
+                this._model.desktops.remove(workspace);
+            }
         }
 
         goTo(workspace) {
-            if (!workspace.active) workspace.activate(now());
+            if (!workspace.active) {
+                workspace.activate(now());
+            }
+
             Main.overview.hide();
         }
 
         handleDragOver(source, actor, x, _y, time) {
             const target = this._targetAt(x);
+
             if (source instanceof Space) {
                 this._setTarget(null);
-                const at = target instanceof Space ? workspaces().indexOf(target.workspace) : -1;
-                if (at !== -1 && target !== source && this._passed(source, target, x))
-                    manager.reorder_workspace(source.workspace, at);
+                this._reorder(source, target, x);
+
                 return DND.DragMotionResult.MOVE_DROP;
             }
+
             const result = this._resultFor(source, actor, target, time);
+
             this._setTarget(result === DND.DragMotionResult.CONTINUE ? null : target);
+
             return result;
+        }
+
+        _reorder(source, target, x) {
+            if (!(target instanceof Space) || target === source) {
+                return;
+            }
+
+            const index = workspaces().indexOf(target.workspace);
+
+            if (index !== -1 && this._passed(source, target, x)) {
+                manager.reorder_workspace(source.workspace, index);
+            }
         }
 
         acceptDrop(source, actor, x, _y, time) {
@@ -473,47 +588,79 @@ export const SpacesBar = GObject.registerClass(
                 actor.destroy();
                 return true;
             }
+
             const target = this._targetAt(x);
             const result = this._resultFor(source, actor, target, time);
+
             this._setTarget(null);
-            if (result === DND.DragMotionResult.CONTINUE) return false;
+
+            if (result === DND.DragMotionResult.CONTINUE) {
+                return false;
+            }
+
             if (target === this._add) {
-                const desktop = this._model.desktops.add();
-                const {index} = Main.layoutManager.primaryMonitor;
-                if (source.metaWindow)
-                    Main.moveWindowToMonitorAndWorkspace(
-                        source.metaWindow,
-                        index,
-                        desktop.index(),
-                        true,
-                    );
-                else source.app.open_new_window(desktop.index());
+                this._openOnNewDesktop(source);
                 return true;
             }
+
             if (this._model.isSpace(target.workspace)) {
                 this._model.join(
                     source.metaWindow,
                     target.workspace,
                     x < target.x + target.width / 2,
                 );
+
                 return true;
             }
+
             return target._thumbnail.acceptDropInternal(source, actor, time);
         }
 
-        _resultFor(source, actor, target, time) {
-            const {CONTINUE, MOVE_DROP, COPY_DROP} = DND.DragMotionResult;
-            const {metaWindow: window, app} = source;
-            if (target === this._add) {
-                if (!this._model.desktops.canAdd) return CONTINUE;
-                return window ? MOVE_DROP : app?.can_open_new_window() ? COPY_DROP : CONTINUE;
+        _openOnNewDesktop({metaWindow: window, app}) {
+            const index = this._model.desktops.add().index();
+
+            if (window) {
+                const {primaryIndex} = Main.layoutManager;
+
+                Main.moveWindowToMonitorAndWorkspace(window, primaryIndex, index, true);
+            } else {
+                app.open_new_window(index);
             }
-            if (!target || target.isLeaving) return CONTINUE;
-            if (this._model.isSpace(target.workspace))
-                return window && this._model.canJoin(window, target.workspace)
-                    ? MOVE_DROP
-                    : CONTINUE;
+        }
+
+        _resultFor(source, actor, target, time) {
+            const {CONTINUE, MOVE_DROP} = DND.DragMotionResult;
+            const {metaWindow: window} = source;
+
+            if (target === this._add) {
+                return this._resultForNewDesktop(source);
+            }
+
+            if (!target || target.isLeaving) {
+                return CONTINUE;
+            }
+
+            if (this._model.isSpace(target.workspace)) {
+                const canJoin = window && this._model.canJoin(window, target.workspace);
+
+                return canJoin ? MOVE_DROP : CONTINUE;
+            }
+
             return target._thumbnail.handleDragOverInternal(source, actor, time);
+        }
+
+        _resultForNewDesktop({metaWindow: window, app}) {
+            const {CONTINUE, MOVE_DROP, COPY_DROP} = DND.DragMotionResult;
+
+            if (!this._model.desktops.canAdd) {
+                return CONTINUE;
+            }
+
+            if (window) {
+                return MOVE_DROP;
+            }
+
+            return app?.can_open_new_window() ? COPY_DROP : CONTINUE;
         }
 
         // Wait for halfway, otherwise spaces of different widths just keep swapping
@@ -523,7 +670,10 @@ export const SpacesBar = GObject.registerClass(
         }
 
         _targetAt(x) {
-            if (this._add.visible && x >= this._add.x) return this._add;
+            if (this._add.visible && x >= this._add.x) {
+                return this._add;
+            }
+
             return (
                 this._spaces.find(
                     space => x >= space.x - SPACING / 2 && x < space.x + space.width + SPACING / 2,
@@ -532,12 +682,20 @@ export const SpacesBar = GObject.registerClass(
         }
 
         _setTarget(target) {
-            if (this._target === target) return;
+            if (this._target === target) {
+                return;
+            }
+
             const mark = (actor, isTarget) => {
-                if (actor instanceof Space) actor.isTarget = isTarget;
-                else if (isTarget) actor?.add_style_class_name('drop-target');
-                else actor?.remove_style_class_name('drop-target');
+                if (actor instanceof Space) {
+                    actor.isTarget = isTarget;
+                } else if (isTarget) {
+                    actor?.add_style_class_name('drop-target');
+                } else {
+                    actor?.remove_style_class_name('drop-target');
+                }
             };
+
             mark(this._target, false);
             this._target = target;
             mark(target, true);
@@ -550,15 +708,18 @@ export const SpacesBar = GObject.registerClass(
         vfunc_get_preferred_height() {
             const heights = this._spaces.map(space => space.get_preferred_height(-1)[1]);
             const height = Math.ceil(Math.max(0, ...heights));
+
             return [height, height];
         }
 
         vfunc_allocate(box) {
             this.set_allocation(box);
+
             const [width, height] = box.get_size();
             const isRtl = this.get_text_direction() === Clutter.TextDirection.RTL;
             const place = (actor, x, w) => {
                 const child = new Clutter.ActorBox();
+
                 child.set_origin(Math.round(isRtl ? width - x - w : x), 0);
                 child.set_size(Math.round(w), height);
                 actor.allocate(child);
@@ -567,9 +728,11 @@ export const SpacesBar = GObject.registerClass(
             const gaps = this._spaces.map(space => SPACING * space.presence);
             const total = [...widths, ...gaps].reduce((sum, part) => sum + part, 0);
             let x = (width - total) / 2;
+
             this._spaces.forEach((space, i) => {
                 place(space, x + gaps[i] / 2, widths[i]);
                 x += widths[i] + gaps[i];
+
                 if (space.cameFrom !== undefined) {
                     space.remove_transition('translation-x');
                     space.translation_x += space.cameFrom - space.x;
@@ -581,7 +744,9 @@ export const SpacesBar = GObject.registerClass(
                     delete space.cameFrom;
                 }
             });
+
             const [, addWidth] = this._add.get_preferred_width(-1);
+
             place(this._add, width - addWidth, addWidth);
         }
     },

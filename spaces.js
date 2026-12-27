@@ -18,12 +18,12 @@ import {SplitView} from './splitView.js';
 import {TopBar, pressed} from './topBar.js';
 import {Transitions} from './transitions.js';
 import {WindowButtons} from './windowButtons.js';
-import {manager, now, workspaces} from './workspaces.js';
+import {manager, moveWindows, now, workspaces} from './workspaces.js';
 
 const SETTLE_INTERVAL_MS = 40;
 const SETTLE_LIMIT_MS = 1500;
 
-const DOCUMENT_PART = 1 / 6;
+const MIN_DOCUMENT_PART = 1 / 6;
 
 const BEFORE_RESTART = 'before-restart';
 const RESTART_MS = 1000;
@@ -31,14 +31,20 @@ const RESTART_MS = 1000;
 const plainFrame = frame =>
     frame ? {x: frame.x, y: frame.y, width: frame.width, height: frame.height} : null;
 
+const isSameApp = (window, other) => {
+    const tracker = Shell.WindowTracker.get_default();
+
+    return tracker.get_window_app(window) === tracker.get_window_app(other);
+};
+
 export class Spaces {
     constructor(settings) {
-        this.windows = new Map();
-        this.byWindow = new Map();
-        this.quiet = false;
+        this.recordByWindow = new Map();
+        this.spaceByWindow = new Map();
+        this.skipAnimations = false;
         this.dragging = false;
         this._settings = settings;
-        this._syncId = 0;
+        this._updateId = 0;
 
         this.transitions = new Transitions(this);
         this.splitView = new SplitView(this);
@@ -49,7 +55,7 @@ export class Spaces {
             divider: () => this.splitView.active?.divider,
         });
         this.windowButtons = new WindowButtons(settings, () =>
-            [...this.windows.keys()].filter(hidesToolbar),
+            [...this.recordByWindow.keys()].filter(hidesToolbar),
         );
         this._overrides = new Overrides(this);
         this.motion = new Motion(this._overrides.injections, (data, fades) =>
@@ -58,7 +64,7 @@ export class Spaces {
         this.desktops = new Desktops(settings, workspace => !!this.spaceOn(workspace));
         this._edgeDrag = new EdgeDrag(
             workspace => !!this.spaceOn(workspace),
-            window => !this.splitView.of(window) && !this.windows.get(window)?.fill,
+            window => !this.splitView.of(window) && !this.recordByWindow.get(window)?.fill,
         );
         this._spacesBar = new SpacesBar({
             desktops: this.desktops,
@@ -70,10 +76,10 @@ export class Spaces {
         });
 
         this._connect();
-        this.fullscreen.syncShortcut();
+        this.fullscreen.updateShortcut();
         global.display.list_all_windows().forEach(window => this._track(window, true));
         this._resume();
-        this.queueSync();
+        this.queueUpdate();
     }
 
     destroy() {
@@ -84,27 +90,43 @@ export class Spaces {
         this._edgeDrag.destroy();
         this.desktops.destroy();
         this._saveForRestart();
-        for (const [, {split, workspace}] of [...this.byWindow])
-            if (split) this._leaveAll(workspace);
-        for (const [window, space] of [...this.byWindow]) this._closeSpace(window, space);
-        for (const [window, record] of this.windows) {
+
+        for (const [, {split, workspace}] of [...this.spaceByWindow]) {
+            if (split) {
+                this._leaveAll(workspace);
+            }
+        }
+
+        for (const [window, space] of [...this.spaceByWindow]) {
+            this._closeSpace(window, space);
+        }
+
+        for (const [window, record] of this.recordByWindow) {
             window.disconnectObject(this);
-            if (record.settleId) GLib.source_remove(record.settleId);
+
+            if (record.settleId) {
+                GLib.source_remove(record.settleId);
+            }
+
             this.fullscreen.dropFill(record);
         }
+
         this.fullscreen.destroy();
         global.display.disconnectObject(this);
         global.window_manager.disconnectObject(this);
         manager.disconnectObject(this);
         this.windowButtons.destroy();
         this._overrides.destroy();
-        this.windows.clear();
-        this.byWindow.clear();
+        this.recordByWindow.clear();
+        this.spaceByWindow.clear();
         this.desktops = null;
         Main.layoutManager._updateFullscreen();
         Main.wm._workspaceTracker?._queueCheckWorkspaces();
-        // Keep this last - closing the spaces queues another sync
-        if (this._syncId) global.compositor.get_laters().remove(this._syncId);
+
+        // Keep this last - closing the spaces queues another update
+        if (this._updateId) {
+            global.compositor.get_laters().remove(this._updateId);
+        }
     }
 
     _connect() {
@@ -115,17 +137,23 @@ export class Spaces {
             (_display, window) => {
                 this.dragging = true;
                 this.splitView.of(window)?.onGrabBegin(window);
-                this.windows.get(window)?.fill?.onGrabBegin();
+                this.recordByWindow.get(window)?.fill?.onGrabBegin();
             },
             'grab-op-end',
             (_display, window, op) => {
                 this.dragging = false;
-                if (!this.windows.has(window)) return;
+
+                if (!this.recordByWindow.has(window)) {
+                    return;
+                }
+
                 this.splitView.of(window)?.onGrabEnd(window, op);
-                this.quietly(true, () => this.windows.get(window).fill?.onGrabEnd());
+                this.withoutAnimations(true, () =>
+                    this.recordByWindow.get(window).fill?.onGrabEnd(),
+                );
             },
             'notify::focus-window',
-            () => this.fullscreen.syncShortcut(),
+            () => this.fullscreen.updateShortcut(),
             this,
         );
         // X11 windows never emit shown, so have to use map
@@ -137,8 +165,8 @@ export class Spaces {
         manager.connectObject(
             'active-workspace-changed',
             () => {
-                this.fullscreen.update();
-                this._syncWindowButtons();
+                this.fullscreen.emitChanged();
+                this._updateWindowButtons();
             },
             this,
         );
@@ -146,47 +174,76 @@ export class Spaces {
 
     // Gnome restarts us when an earlier extension gets disabled, and that happens on every lock
     _saveForRestart() {
-        const id = window => window.get_id();
+        const splits = this._splitsToSave();
+        const fills = [...this.recordByWindow]
+            .filter(([, {fill}]) => fill)
+            .map(([window, {fill}]) => ({window: window.get_id(), frame: plainFrame(fill.frame)}));
+
+        if (splits.length === 0 && fills.length === 0) {
+            return;
+        }
+
+        const time = GLib.get_monotonic_time() / 1000;
+
+        this._settings.set_string(BEFORE_RESTART, JSON.stringify({time, splits, fills}));
+    }
+
+    _splitsToSave() {
+        const ids = windows => windows.map(window => window.get_id());
         const splits = this.splitView.pending.map(({owner, windows, ratio, frames}) => ({
-            owner: id(owner),
-            windows: windows.map(id),
+            owner: owner.get_id(),
+            windows: ids(windows),
             ratio,
             frames,
         }));
-        for (const [owner, {split}] of this.byWindow) {
-            if (!split?.windows.every(window => this.windows.has(window))) continue;
+
+        for (const [owner, {split}] of this.spaceByWindow) {
+            if (!split?.windows.every(window => this.recordByWindow.has(window))) {
+                continue;
+            }
+
             splits.push({
-                owner: id(owner),
-                windows: split.windows.map(id),
+                owner: owner.get_id(),
+                windows: ids(split.windows),
                 ratio: split.ratio,
                 frames: split.windows.map(window =>
-                    plainFrame(this.windows.get(window).splitFrame),
+                    plainFrame(this.recordByWindow.get(window).frameToRestore),
                 ),
             });
         }
-        const fills = [...this.windows]
-            .filter(([, {fill}]) => fill)
-            .map(([window, {fill}]) => ({window: id(window), frame: plainFrame(fill.frame)}));
-        if (splits.length === 0 && fills.length === 0) return;
-        const time = GLib.get_monotonic_time() / 1000;
-        this._settings.set_string(BEFORE_RESTART, JSON.stringify({time, splits, fills}));
+
+        return splits;
     }
 
     _resume() {
         const saved = this._settings.get_string(BEFORE_RESTART);
-        if (!saved) return;
+        if (!saved) {
+            return;
+        }
+
         this._settings.reset(BEFORE_RESTART);
+
         const {time, splits, fills} = JSON.parse(saved);
         const passed = GLib.get_monotonic_time() / 1000 - time;
-        if (passed < 0 || passed > RESTART_MS) return;
 
-        const byId = new Map([...this.windows.keys()].map(window => [window.get_id(), window]));
+        if (passed < 0 || passed > RESTART_MS) {
+            return;
+        }
+
+        const byId = new Map(
+            [...this.recordByWindow.keys()].map(window => [window.get_id(), window]),
+        );
+
         for (const {window: id, frame} of fills) {
-            const record = this.windows.get(byId.get(id));
-            if (!record) continue;
+            const record = this.recordByWindow.get(byId.get(id));
+            if (!record) {
+                continue;
+            }
+
             record.fill = new Fill(byId.get(id), frame);
             record.fill.place();
         }
+
         this.splitView.pending = splits
             .map(split => ({
                 ...split,
@@ -194,116 +251,189 @@ export class Spaces {
                 windows: split.windows.map(id => byId.get(id)),
             }))
             .filter(({windows}) => windows.every(window => window));
-        for (const {owner} of this.splitView.pending) this.fullscreen.make(owner);
+
+        for (const {owner} of this.splitView.pending) {
+            this.fullscreen.make(owner);
+        }
     }
 
     _track(window, shown) {
-        if (this.windows.has(window)) return;
+        if (this.recordByWindow.has(window)) {
+            return;
+        }
+
         const record = {
+            // If it's been on screen yet
             shown,
+            // The last desktop it was on
             desktop: null,
+            // Timeout while waiting for it to settle
             settleId: 0,
-            from: null,
+            // Where it goes fullscreen from, only set while that's starting
+            startFrame: null,
+            // Its size on the desktop, from before it went fullscreen
+            desktopFrame: null,
+            // The size to give it when it's back on a desktop
+            frameToRestore: null,
+            // The fullscreen window it opened next to, so it can stay in that space
             guestOf: null,
+            // From before it was fullscreen
             resizeable: true,
+            // Only for browsers, see fill.js
             fill: null,
         };
-        const sync = () => this.queueSync();
-        this.windows.set(window, record);
+        const update = () => this.queueUpdate();
+
+        this.recordByWindow.set(window, record);
         window.connectObject(
             'notify::fullscreen',
-            sync,
+            update,
             'notify::minimized',
-            sync,
+            update,
             'notify::on-all-workspaces',
-            sync,
+            update,
             'workspace-changed',
-            sync,
+            update,
             'notify::maximized-horizontally',
-            () => this.fullscreen.onMaximized(window, record),
+            () => this.fullscreen.onMaximizedChanged(window, record),
             'shown',
             () => this._onShown(window),
             'unmanaging',
             () => {
-                const space = this.byWindow.get(window);
-                if (space?.workspace.active) space.picture = this._pictureOf(window);
+                const space = this.spaceByWindow.get(window);
+
+                if (space?.workspace.active) {
+                    space.picture = this._pictureOf(window);
+                }
             },
             'unmanaged',
-            () => {
-                if (record.settleId) GLib.source_remove(record.settleId);
-                window.disconnectObject(this);
-                this.windows.delete(window);
-                this.queueSync();
-            },
+            () => this._untrack(window, record),
             this,
         );
     }
 
-    _onShown(window) {
-        const record = this.windows.get(window);
-        if (!record || record.shown) return;
-        record.shown = true;
-        this._onOpenedInSpace(window, record);
-        this.queueSync();
+    _untrack(window, record) {
+        if (record.settleId) {
+            GLib.source_remove(record.settleId);
+        }
+
+        window.disconnectObject(this);
+        this.recordByWindow.delete(window);
+        this.queueUpdate();
     }
 
-    queueSync() {
-        this._syncId ||= global.compositor.get_laters().add(Meta.LaterType.BEFORE_REDRAW, () => {
-            this._syncId = 0;
-            this._sync();
+    _onShown(window) {
+        const record = this.recordByWindow.get(window);
+        if (!record || record.shown) {
+            return;
+        }
+
+        record.shown = true;
+        this._onOpenedInSpace(window, record);
+        this.queueUpdate();
+    }
+
+    queueUpdate() {
+        this._updateId ||= global.compositor.get_laters().add(Meta.LaterType.BEFORE_REDRAW, () => {
+            this._updateId = 0;
+            this._updateSpaces();
+
             return GLib.SOURCE_REMOVE;
         });
     }
 
-    _sync() {
-        for (const [window, space] of [...this.byWindow]) {
-            if (space.split) this.splitView.sync(window, space);
-        }
-        for (const [window, space] of [...this.byWindow]) {
-            if (space.split) continue;
-            if (!this._wantsSpace(window)) this._closeSpace(window, space);
-            else if (window.get_workspace() !== space.workspace)
-                this._followMovedWindow(window, space);
-        }
-        for (const [window, record] of this.windows) {
-            if (!this.byWindow.has(window) && this._wantsSpace(window))
-                this._openWhenSettled(window, record);
-        }
+    _updateSpaces() {
+        this._updateSplits();
+        this._updateOpenSpaces();
+        this._openNewSpaces();
         this.splitView.restore();
-        for (const [owner, space] of this.byWindow) this._evictStrangers(owner, space);
 
-        for (const [window, record] of this.windows) {
-            if (!window.fullscreen && !record.fill) record.resizeable = window.resizeable;
-            const workspace = window.on_all_workspaces ? null : window.get_workspace();
-            if (workspace && !this.spaceOn(workspace)) record.desktop = workspace;
+        for (const [owner, space] of this.spaceByWindow) {
+            this._evictStrangers(owner, space);
         }
-        this._spacesBar.sync();
-        this._syncWindowButtons();
+
+        this._updateRecords();
+        this._spacesBar.updateSpaces();
+        this._updateWindowButtons();
     }
 
-    _syncWindowButtons() {
+    _updateSplits() {
+        for (const [window, space] of [...this.spaceByWindow]) {
+            if (space.split) {
+                this.splitView.endIfBroken(window, space);
+            }
+        }
+    }
+
+    _updateOpenSpaces() {
+        for (const [window, space] of [...this.spaceByWindow]) {
+            if (space.split) {
+                continue;
+            }
+
+            if (!this._wantsSpace(window)) {
+                this._closeSpace(window, space);
+            } else if (window.get_workspace() !== space.workspace) {
+                this._followMovedWindow(window, space);
+            }
+        }
+    }
+
+    _openNewSpaces() {
+        for (const [window, record] of this.recordByWindow) {
+            if (!this.spaceByWindow.has(window) && this._wantsSpace(window)) {
+                this._openWhenSettled(window, record);
+            }
+        }
+    }
+
+    _updateRecords() {
+        for (const [window, record] of this.recordByWindow) {
+            if (!window.fullscreen && !record.fill) {
+                record.resizeable = window.resizeable;
+            }
+
+            const workspace = window.on_all_workspaces ? null : window.get_workspace();
+
+            if (workspace && !this.spaceOn(workspace)) {
+                record.desktop = workspace;
+            }
+        }
+    }
+
+    _updateWindowButtons() {
         const workspace = manager.get_active_workspace();
         const owner = this.ownerOf(workspace);
-        if (!this.windows.has(owner) || owner.get_monitor() !== Main.layoutManager.primaryIndex) {
+
+        if (
+            !this.recordByWindow.has(owner) ||
+            owner.get_monitor() !== Main.layoutManager.primaryIndex
+        ) {
             this.windowButtons.show();
             return;
         }
+
         // Dialogs and windows on other monitors still need theirs
         const {NORMAL, DIALOG, MODAL_DIALOG} = Meta.WindowType;
         const inSpace = this.splitView.active?.windows ?? [owner];
-        const others = [...this.windows.keys()].some(
+        const hasOthers = [...this.recordByWindow.keys()].some(
             window =>
                 !inSpace.includes(window) &&
                 !window.minimized &&
                 window.located_on_workspace(workspace) &&
                 [NORMAL, DIALOG, MODAL_DIALOG].includes(window.get_window_type()),
         );
-        if (others) this.windowButtons.show();
-        else this.windowButtons.hide();
+
+        if (hasOthers) {
+            this.windowButtons.show();
+        } else {
+            this.windowButtons.hide();
+        }
     }
 
     _wantsSpace(window) {
-        const record = this.windows.get(window);
+        const record = this.recordByWindow.get(window);
+
         return (
             !!record?.shown &&
             (window.fullscreen || !!record.fill) &&
@@ -319,76 +449,108 @@ export class Spaces {
             !owner?.get_workspace().active ||
             window.fullscreen ||
             window.get_monitor() !== owner.get_monitor() ||
-            this._belongs(owner, window)
-        )
-            return;
-        const tracker = Shell.WindowTracker.get_default();
-        if (tracker.get_window_app(window) !== tracker.get_window_app(owner)) return;
-        // Could be a tab that's still being dragged out
-        if (pressed()) {
-            record.settleId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, SETTLE_INTERVAL_MS, () => {
-                if (pressed()) return GLib.SOURCE_CONTINUE;
-                record.settleId = 0;
-                this._onOpenedInSpace(window, record);
-                this.queueSync();
-                return GLib.SOURCE_REMOVE;
-            });
+            this._belongs(owner, window) ||
+            !isSameApp(owner, window)
+        ) {
             return;
         }
-        const {width, height} = window.get_frame_rect();
-        const monitor = global.display.get_monitor_geometry(window.get_monitor());
-        if (
-            !window.can_maximize() ||
-            width * height < monitor.width * monitor.height * DOCUMENT_PART
-        )
+
+        // Could be a tab that's still being dragged out
+        if (pressed()) {
+            this._waitForRelease(window, record);
+            return;
+        }
+
+        if (!this._isDocument(window)) {
             record.guestOf = owner;
-        else if (this._settings.get_boolean('new-windows-fullscreen'))
+        } else if (this._settings.get_boolean('new-windows-fullscreen')) {
             this.fullscreen.make(
                 window,
                 window.is_maximized() ? this.usualFrame() : window.get_frame_rect(),
             );
+        }
+    }
+
+    _waitForRelease(window, record) {
+        record.settleId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, SETTLE_INTERVAL_MS, () => {
+            if (pressed()) {
+                return GLib.SOURCE_CONTINUE;
+            }
+
+            record.settleId = 0;
+            this._onOpenedInSpace(window, record);
+            this.queueUpdate();
+
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    // Small windows are usually settings or a popup, those can stay in the space
+    _isDocument(window) {
+        const {width, height} = window.get_frame_rect();
+        const monitor = global.display.get_monitor_geometry(window.get_monitor());
+        const part = (width * height) / (monitor.width * monitor.height);
+
+        return window.can_maximize() && part >= MIN_DOCUMENT_PART;
     }
 
     spaceOn(workspace) {
-        return [...this.byWindow.values()].find(space => space.workspace === workspace);
+        return [...this.spaceByWindow.values()].find(space => space.workspace === workspace);
     }
 
     ownerOf(workspace) {
-        return [...this.byWindow].find(([, space]) => space.workspace === workspace)?.[0];
+        return [...this.spaceByWindow].find(([, space]) => space.workspace === workspace)?.[0];
     }
 
     _nameOf(workspace) {
         const owner = this.ownerOf(workspace);
-        if (!owner) return this.desktops.nameOf(workspace);
-        const windows = (this.byWindow.get(owner).split?.windows ?? [owner]).filter(window =>
-            this.windows.has(window),
+        if (!owner) {
+            return this.desktops.nameOf(workspace);
+        }
+
+        const windows = (this.spaceByWindow.get(owner).split?.windows ?? [owner]).filter(window =>
+            this.recordByWindow.has(window),
         );
         const tracker = Shell.WindowTracker.get_default();
+
         return windows
             .map(window => tracker.get_window_app(window)?.get_name() ?? window.title)
             .join(' & ');
     }
 
     _openWhenSettled(window, record) {
-        if (record.settleId) return;
+        if (record.settleId) {
+            return;
+        }
+
         if (this.transitions.slide?.window === window) {
             this._openSpace(window);
             return;
         }
-        let waited = 0,
-            calm = 0;
+
+        let waited = 0;
+        let settledChecks = 0;
+
         record.settleId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, SETTLE_INTERVAL_MS, () => {
             if (this._wantsSpace(window)) {
                 const monitor = global.display.get_monitor_geometry(window.get_monitor());
                 const actor = window.get_compositor_private();
-                const moving = ['scale-x', 'opacity'].some(name => actor?.get_transition(name));
-                calm = !moving && window.get_frame_rect().equal(monitor) ? calm + 1 : 0;
+                const isMoving = ['scale-x', 'opacity'].some(name => actor?.get_transition(name));
+                const isSettled = !isMoving && window.get_frame_rect().equal(monitor);
+
+                settledChecks = isSettled ? settledChecks + 1 : 0;
                 waited += SETTLE_INTERVAL_MS;
-                if (calm < 2 && waited < SETTLE_LIMIT_MS) return GLib.SOURCE_CONTINUE;
+
+                if (settledChecks < 2 && waited < SETTLE_LIMIT_MS) {
+                    return GLib.SOURCE_CONTINUE;
+                }
+
                 this._openSpace(window);
             }
+
             record.settleId = 0;
-            this.queueSync();
+            this.queueUpdate();
+
             return GLib.SOURCE_REMOVE;
         });
     }
@@ -399,7 +561,18 @@ export class Spaces {
         const opener = this.spaceOn(from);
         const home = opener?.home ?? from;
         const workspace = this.insertWorkspace(from.index() + 1);
-        this.byWindow.set(window, {workspace, home, opener});
+
+        this.spaceByWindow.set(window, {
+            workspace,
+            // The desktop to go back to
+            home,
+            // The space it was opened from, if there is one
+            opener,
+            // Only while two windows share it
+            split: null,
+            // Stands in for the window once it's gone
+            picture: null,
+        });
         this._moveOwner(window, workspace, follow);
     }
 
@@ -407,6 +580,7 @@ export class Spaces {
         const focus = global.display.focus_window;
         // Desktop icons get the focus when nothing else has it
         const isIdle = !focus || focus.get_window_type() === Meta.WindowType.DESKTOP;
+
         return (
             window.get_workspace().active &&
             (isIdle || focus === window || window.is_ancestor_of_transient(focus))
@@ -417,26 +591,36 @@ export class Spaces {
         const {workspace} = space;
         const {active} = workspace;
         const home = this.homeOf(space);
-        const record = this.windows.get(window);
-        if (active && window.minimized) space.picture = this._pictureOf(window);
-        this.byWindow.delete(window);
+        const record = this.recordByWindow.get(window);
+
+        if (active && window.minimized) {
+            space.picture = this._pictureOf(window);
+        }
+
+        this.spaceByWindow.delete(window);
 
         const stillHere =
-            this.windows.has(window) &&
+            this.recordByWindow.has(window) &&
             window.located_on_workspace(workspace) &&
             !window.on_all_workspaces;
-        if (stillHere) this._moveOwner(window, home, active && !window.minimized);
-        if (stillHere && record.splitFrame) this.restoreFrame(window, record);
-        workspace
-            .list_windows()
-            .filter(other => !other.on_all_workspaces)
-            .forEach(other => other.change_workspace(home));
+
+        if (stillHere) {
+            this._moveOwner(window, home, active && !window.minimized);
+            this.restoreFrame(window, record);
+        }
+
+        moveWindows(workspace, home);
+
         if (workspace.active) {
-            const openerIsOpen = [...this.byWindow.values()].includes(space.opener);
+            const openerIsOpen = [...this.spaceByWindow.values()].includes(space.opener);
             const target = openerIsOpen ? space.opener.workspace : home;
+
             this.transitions.whileClosing(space, () => target.activate(now()));
         }
-        if (this.desktops.canChange) manager.remove_workspace(workspace, now());
+
+        if (this.desktops.canChange) {
+            manager.remove_workspace(workspace, now());
+        }
     }
 
     _followMovedWindow(window, space) {
@@ -445,19 +629,27 @@ export class Spaces {
             this.spaceOn(target) ||
             target.list_windows().some(other => !this._belongs(window, other));
         const follow = space.workspace.active || target.active;
+
         if (!occupied) {
             space.workspace = target;
-            if (follow) target.activate_with_focus(window, now());
+
+            if (follow) {
+                target.activate_with_focus(window, now());
+            }
+
             return;
         }
+
         const old = space.workspace;
+
         space.home = this.spaceOn(target)?.home ?? target;
         space.workspace = this.insertWorkspace(target.index() + 1);
         this._moveOwner(window, space.workspace, follow);
-        old.list_windows()
-            .filter(other => !other.on_all_workspaces)
-            .forEach(other => other.change_workspace(space.workspace));
-        if (this.desktops.canChange) manager.remove_workspace(old, now());
+        moveWindows(old, space.workspace);
+
+        if (this.desktops.canChange) {
+            manager.remove_workspace(old, now());
+        }
     }
 
     _belongs(owner, window) {
@@ -468,26 +660,40 @@ export class Spaces {
             window.is_skip_taskbar() ||
             window.get_window_type() !== Meta.WindowType.NORMAL ||
             owner.is_ancestor_of_transient(window) ||
-            this.windows.get(window)?.guestOf === owner
+            this.recordByWindow.get(window)?.guestOf === owner
         );
     }
 
     _evictStrangers(owner, space) {
         for (const window of space.workspace.list_windows()) {
-            const record = this.windows.get(window);
+            const record = this.recordByWindow.get(window);
             const owners = space.split?.windows ?? [owner];
-            if (!record?.shown || record.settleId || owners.some(one => this._belongs(one, window)))
+
+            if (
+                !record?.shown ||
+                record.settleId ||
+                owners.some(one => this._belongs(one, window))
+            ) {
                 continue;
+            }
+
             const follow = space.workspace.active && global.display.focus_window === window;
             const target = this._desktopFor(space, record.desktop);
+
             window.change_workspace(target);
-            if (follow) target.activate_with_focus(window, now());
+
+            if (follow) {
+                target.activate_with_focus(window, now());
+            }
         }
     }
 
     _windowInFront() {
         const {focus_window: focus} = global.display;
-        const windows = this.splitView.active?.windows.filter(window => this.windows.has(window));
+        const windows = this.splitView.active?.windows.filter(window =>
+            this.recordByWindow.has(window),
+        );
+
         return (
             windows?.find(
                 window => window === focus || (focus && window.is_ancestor_of_transient(focus)),
@@ -498,15 +704,22 @@ export class Spaces {
     }
 
     _leave(window) {
-        if (this.splitView.of(window)) this.splitView.leave(window);
-        else this.fullscreen.unmake(window);
+        if (this.splitView.of(window)) {
+            this.splitView.leave(window);
+        } else {
+            this.fullscreen.unmake(window);
+        }
     }
 
     _leaveAll(workspace) {
         const owner = this.ownerOf(workspace);
-        const space = this.byWindow.get(owner);
-        if (space?.split) this.splitView.leaveAll(owner, space);
-        else if (owner) this.fullscreen.unmake(owner);
+        const space = this.spaceByWindow.get(owner);
+
+        if (space?.split) {
+            this.splitView.leaveAll(owner, space);
+        } else if (owner) {
+            this.fullscreen.unmake(owner);
+        }
     }
 
     usualFrame() {
@@ -514,6 +727,7 @@ export class Spaces {
             Main.layoutManager.primaryIndex,
         );
         const [w, h] = [Math.round((width * 2) / 3), Math.round((height * 2) / 3)];
+
         return {
             x: x + Math.round((width - w) / 2),
             y: y + Math.round((height - h) / 2),
@@ -523,45 +737,67 @@ export class Spaces {
     }
 
     restoreFrame(window, record) {
-        const {splitFrame: frame} = record;
-        record.splitFrame = null;
-        if (frame) window.move_resize_frame(false, frame.x, frame.y, frame.width, frame.height);
-    }
+        const {frameToRestore: frame} = record;
 
-    quietly(quiet, action) {
-        this.quiet = quiet;
-        try {
-            action();
-        } finally {
-            this.quiet = false;
+        record.frameToRestore = null;
+
+        if (frame) {
+            window.move_resize_frame(false, frame.x, frame.y, frame.width, frame.height);
         }
     }
 
+    withoutAnimations(skip, action) {
+        this.skipAnimations = skip;
+
+        try {
+            action();
+        } finally {
+            this.skipAnimations = false;
+        }
+    }
+
+    // If you're looking at the space, the window goes past it to the other side
     _desktopFor(space, cameFrom) {
         const all = workspaces();
         const home = this.homeOf(space);
-        if (!all.includes(cameFrom)) return home;
-        if (!space.workspace.active) return cameFrom;
-        const at = space.workspace.index();
-        const beyond = cameFrom.index() < at ? all.slice(at + 1) : all.slice(0, at).reverse();
+
+        if (!all.includes(cameFrom)) {
+            return home;
+        }
+
+        if (!space.workspace.active) {
+            return cameFrom;
+        }
+
+        const index = space.workspace.index();
+        const beyond =
+            cameFrom.index() < index ? all.slice(index + 1) : all.slice(0, index).reverse();
+
         return beyond.find(workspace => !this.spaceOn(workspace)) ?? home;
     }
 
     homeOf(space) {
         const all = workspaces();
-        if (!all.includes(space.home) || this.spaceOn(space.home)) {
-            const at = all.indexOf(space.workspace);
-            space.home =
-                [...all.slice(0, Math.max(at, 0)).reverse(), ...all.slice(at + 1)].find(
-                    workspace => !this.spaceOn(workspace),
-                ) ?? this.insertWorkspace(0);
+
+        if (all.includes(space.home) && !this.spaceOn(space.home)) {
+            return space.home;
         }
+
+        const index = all.indexOf(space.workspace);
+        const before = all.slice(0, Math.max(index, 0)).reverse();
+        const after = all.slice(index + 1);
+        const nearest = [...before, ...after].find(workspace => !this.spaceOn(workspace));
+
+        space.home = nearest ?? this.insertWorkspace(0);
+
         return space.home;
     }
 
     insertWorkspace(position) {
         const workspace = manager.append_new_workspace(false, now());
+
         manager.reorder_workspace(workspace, position);
+
         return workspace;
     }
 
@@ -571,8 +807,9 @@ export class Spaces {
             window.change_workspace(workspace);
             return;
         }
+
         this.motion.finish();
-        this.quietly(true, () => {
+        this.withoutAnimations(true, () => {
             window.stick();
             workspace.activate_with_focus(window, now());
             window.unstick();

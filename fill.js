@@ -18,8 +18,10 @@ const WholeMonitor = GObject.registerClass(
         held = false;
 
         vfunc_constrain(window, info) {
-            if (this.held || window.is_maximized())
+            if (this.held || window.is_maximized()) {
                 info.set_rect(global.display.get_monitor_geometry(window.get_monitor()));
+            }
+
             return true;
         }
     },
@@ -41,23 +43,31 @@ export class Fill {
     }
 
     place() {
-        const {_window: window} = this;
-        const {x, y, width, height} = global.display.get_monitor_geometry(window.get_monitor());
-        if (window.is_maximized()) window.move_resize_frame(false, x, y, width, height);
-        else window.maximize();
+        if (!this._window.is_maximized()) {
+            this._window.maximize();
+            return;
+        }
+
+        const {x, y, width, height} = this._monitorRect;
+
+        this._window.move_resize_frame(false, x, y, width, height);
     }
 
     // Dragging pulls a maximized window loose, but a fullscreen one shouldn't budge
     onGrabBegin() {
         this._constraint.held = true;
-        if (this._window.fullscreen) return;
+
+        if (this._window.fullscreen) {
+            return;
+        }
+
         // It still goes small for a split second, so don't show that
         this._thaw();
         this._frozen = this._window.get_compositor_private();
         this._frozen.freeze();
         this._window.connectObject(
             'size-changed',
-            () => this._isWhole() && this._thaw(),
+            () => this._coversMonitor() && this._thaw(),
             'unmanaging',
             () => (this._frozen = null),
             this,
@@ -66,15 +76,20 @@ export class Fill {
 
     onGrabEnd() {
         this._constraint.held = false;
-        if (!this._window.is_maximized()) this.place();
+
+        if (!this._window.is_maximized()) {
+            this.place();
+        }
+
         this._thaw();
     }
 
-    _isWhole() {
-        const {_window: window} = this;
-        return window
-            .get_frame_rect()
-            .equal(global.display.get_monitor_geometry(window.get_monitor()));
+    get _monitorRect() {
+        return global.display.get_monitor_geometry(this._window.get_monitor());
+    }
+
+    _coversMonitor() {
+        return this._window.get_frame_rect().equal(this._monitorRect);
     }
 
     _thaw() {

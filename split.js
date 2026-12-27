@@ -13,9 +13,10 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {manager} from './workspaces.js';
 
 const DIVIDER_WIDTH = 10;
-const LEAST_PART = 0.2;
+const MIN_RATIO = 0.2;
 const DOUBLE_CLICK_MS = 400;
 const SETTLE_MS = 300;
+const MOVING = [Meta.GrabOp.MOVING, Meta.GrabOp.MOVING_UNCONSTRAINED, Meta.GrabOp.KEYBOARD_MOVING];
 
 const Divider = GObject.registerClass(
     class FullscreenSpacesDivider extends St.Bin {
@@ -37,19 +38,31 @@ const Divider = GObject.registerClass(
         }
 
         vfunc_button_press_event(event) {
-            if (event.get_button() !== Clutter.BUTTON_PRIMARY) return Clutter.EVENT_PROPAGATE;
+            if (event.get_button() !== Clutter.BUTTON_PRIMARY) {
+                return Clutter.EVENT_PROPAGATE;
+            }
+
             const time = event.get_time();
-            if (time - this._pressedAt < DOUBLE_CLICK_MS) this._split.moveTo(0.5);
+
+            if (time - this._pressedAt < DOUBLE_CLICK_MS) {
+                this._split.moveTo(0.5);
+            }
+
             this._pressedAt = time;
             this._offset = event.get_coords()[0] - this.x;
             this._grab ??= global.stage.grab(this);
+
             return Clutter.EVENT_STOP;
         }
 
         vfunc_motion_event(event) {
-            if (!this._grab) return Clutter.EVENT_PROPAGATE;
+            if (!this._grab) {
+                return Clutter.EVENT_PROPAGATE;
+            }
+
             this._pressedAt = 0;
             this._split.dragTo(event.get_coords()[0] - this._offset);
+
             return Clutter.EVENT_STOP;
         }
 
@@ -66,15 +79,18 @@ const Divider = GObject.registerClass(
 );
 
 // Without this gnome moves windows on hidden workspaces away from the bar and dock
-export const Place = GObject.registerClass(
+export const FixedRect = GObject.registerClass(
     {
         Implements: [Meta.ExternalConstraint],
     },
-    class FullscreenSpacesPlace extends GObject.Object {
+    class FullscreenSpacesFixedRect extends GObject.Object {
         rect = null;
 
         vfunc_constrain(_window, info) {
-            if (this.rect) info.set_rect(this.rect);
+            if (this.rect) {
+                info.set_rect(this.rect);
+            }
+
             return true;
         }
     },
@@ -87,73 +103,91 @@ export class Split {
         this.ratio = 0.5;
         this._settleId = 0;
         // Mutter crashes if you move or resize a closed window
-        this._gone = new Set();
+        this._closed = new Set();
         this.divider = new Divider(this);
         global.window_group.add_child(this.divider);
         // Gnome keeps setting these again, so block it
         workspace.set_builtin_struts([]);
         workspace.set_builtin_struts = () => {};
 
-        this._places = new Map(windows.map(window => [window, new Place()]));
-        for (const [window, place] of this._places) {
-            window.add_external_constraint(place);
+        this._constraints = new Map(windows.map(window => [window, new FixedRect()]));
+
+        for (const [window, constraint] of this._constraints) {
+            window.add_external_constraint(constraint);
             window.connectObject(
                 'size-changed',
                 () => this._queueSettle(),
                 'unmanaging',
-                () => this._gone.add(window),
+                () => this._closed.add(window),
                 this,
             );
         }
+
         global.display.connectObject('restacked', () => this._stack(), this);
-        manager.connectObject('active-workspace-changed', () => this._syncVisible(), this);
+        manager.connectObject('active-workspace-changed', () => this._updateVisible(), this);
         Main.layoutManager.connectObject('monitors-changed', () => this.place(), this);
-        this._syncVisible();
+        this._updateVisible();
         this.place();
         this._stack();
     }
 
     destroy() {
-        if (this._settleId) GLib.source_remove(this._settleId);
-        for (const object of [...this.windows, global.display, manager, Main.layoutManager])
+        if (this._settleId) {
+            GLib.source_remove(this._settleId);
+        }
+
+        for (const object of [...this.windows, global.display, manager, Main.layoutManager]) {
             object.disconnectObject(this);
+        }
+
         this.divider.destroy();
         delete this.workspace.set_builtin_struts;
         Main.layoutManager._queueUpdateRegions();
+
         const {NONE} = Meta.WindowConstraint;
-        for (const [window, place] of this._places) {
-            place.rect = null;
-            if (!this._gone.has(window)) {
-                window.remove_external_constraint(place);
+
+        for (const [window, constraint] of this._constraints) {
+            constraint.rect = null;
+
+            if (!this._closed.has(window)) {
+                window.remove_external_constraint(constraint);
                 window.override_constraints(NONE, NONE, NONE, NONE);
             }
         }
     }
 
     place() {
-        if (this._gone.size > 0) return;
-        const rects = this._rects();
-        this.windows.forEach((window, i) => {
-            if (window.fullscreen) window.unmake_fullscreen();
-            if (window.is_maximized()) window.unmaximize();
-            // Gets apps to draw square corners
-            const {MONITOR, WINDOW} = Meta.WindowConstraint;
-            window.override_constraints(
-                MONITOR,
-                i === 0 ? MONITOR : WINDOW,
-                i === 0 ? WINDOW : MONITOR,
-                MONITOR,
-            );
-            const {x, y, width, height} = rects[i];
-            this._places.get(window).rect = new Mtk.Rectangle({x, y, width, height});
-            window.move_resize_frame(false, x, y, width, height);
-        });
-        this.divider.set({x: rects[0].x + rects[0].width, y: rects[0].y});
-        this.divider.set_size(this._gap, rects[0].height);
+        if (this._closed.size > 0) {
+            return;
+        }
+
+        const [left, right] = this.windows;
+        const [leftRect, rightRect] = this._rects();
+        const {MONITOR, WINDOW} = Meta.WindowConstraint;
+
+        this._placeWindow(left, leftRect, [MONITOR, MONITOR, WINDOW, MONITOR]);
+        this._placeWindow(right, rightRect, [MONITOR, WINDOW, MONITOR, MONITOR]);
+        this.divider.set({x: leftRect.x + leftRect.width, y: leftRect.y});
+        this.divider.set_size(this._gap, leftRect.height);
+    }
+
+    _placeWindow(window, {x, y, width, height}, edges) {
+        if (window.fullscreen) {
+            window.unmake_fullscreen();
+        }
+
+        if (window.is_maximized()) {
+            window.unmaximize();
+        }
+
+        // Gets apps to draw square corners
+        window.override_constraints(...edges);
+        this._constraints.get(window).rect = new Mtk.Rectangle({x, y, width, height});
+        window.move_resize_frame(false, x, y, width, height);
     }
 
     moveTo(ratio) {
-        this.ratio = this._within(ratio);
+        this.ratio = this._clampRatio(ratio);
         this.place();
     }
 
@@ -163,28 +197,28 @@ export class Split {
     }
 
     onGrabBegin(window) {
-        this._places.get(window).rect = null;
+        this._constraints.get(window).rect = null;
     }
 
     onGrabEnd(window, op) {
-        const {x: left, width: whole} = Main.layoutManager.primaryMonitor;
-        const {x, width} = window.get_frame_rect();
+        const monitor = Main.layoutManager.primaryMonitor;
         const isLeft = window === this.windows[0];
-        if (
-            [
-                Meta.GrabOp.MOVING,
-                Meta.GrabOp.MOVING_UNCONSTRAINED,
-                Meta.GrabOp.KEYBOARD_MOVING,
-            ].includes(op)
-        ) {
+
+        if (MOVING.includes(op)) {
             const [pointer] = global.get_pointer();
-            if (pointer < left + whole / 2 !== isLeft) {
+            const isOnLeft = pointer < monitor.x + monitor.width / 2;
+
+            if (isOnLeft !== isLeft) {
                 this.windows.reverse();
                 this.ratio = 1 - this.ratio;
             }
         } else {
-            this.ratio = this._within(isLeft ? (x + width - left) / whole : (x - left) / whole);
+            const {x, width} = window.get_frame_rect();
+            const dividerX = isLeft ? x + width : x;
+
+            this.ratio = this._clampRatio((dividerX - monitor.x) / monitor.width);
         }
+
         this.place();
     }
 
@@ -192,14 +226,15 @@ export class Split {
         return DIVIDER_WIDTH * St.ThemeContext.get_for_stage(global.stage).scale_factor;
     }
 
-    _within(ratio) {
-        return Math.clamp(ratio, LEAST_PART, 1 - LEAST_PART);
+    _clampRatio(ratio) {
+        return Math.clamp(ratio, MIN_RATIO, 1 - MIN_RATIO);
     }
 
     _rects() {
         const {x, y, width, height} = Main.layoutManager.primaryMonitor;
         const room = width - this._gap;
         const first = Math.round(room * this.ratio);
+
         return [
             {x, y, width: first, height},
             {x: x + first + this._gap, y, width: room - first, height},
@@ -207,35 +242,59 @@ export class Split {
     }
 
     _queueSettle() {
-        if (this._settleId) GLib.source_remove(this._settleId);
+        if (this._settleId) {
+            GLib.source_remove(this._settleId);
+        }
+
         this._settleId = GLib.timeout_add_once(GLib.PRIORITY_DEFAULT, SETTLE_MS, () => {
             this._settleId = 0;
-            if (this._gone.size > 0 || this.windows.some(window => !this._places.get(window).rect))
-                return;
-            const room = Main.layoutManager.primaryMonitor.width - this._gap;
-            const rects = this._rects();
-            const [first, second] = this.windows.map((window, i) =>
-                window.get_frame_rect().width > rects[i].width + 1
-                    ? window.get_frame_rect().width
-                    : 0,
-            );
-            if (!first === !second) return;
-            this.ratio = first ? first / room : 1 - second / room;
-            this.place();
+            this._makeRoom();
         });
     }
 
-    _syncVisible() {
+    // Some apps can't go as small as their half, so give them more of the screen
+    _makeRoom() {
+        const isMoving = this.windows.some(window => !this._constraints.get(window).rect);
+
+        if (this._closed.size > 0 || isMoving) {
+            return;
+        }
+
+        const room = Main.layoutManager.primaryMonitor.width - this._gap;
+        const [leftRect, rightRect] = this._rects();
+        const [leftWidth, rightWidth] = this.windows.map(window => window.get_frame_rect().width);
+        const leftIsTooWide = leftWidth > leftRect.width + 1;
+        const rightIsTooWide = rightWidth > rightRect.width + 1;
+
+        // Can't do anything if neither or both of them are
+        if (leftIsTooWide === rightIsTooWide) {
+            return;
+        }
+
+        this.ratio = leftIsTooWide ? leftWidth / room : 1 - rightWidth / room;
+        this.place();
+    }
+
+    _updateVisible() {
         this.divider.visible = this.workspace.active;
     }
 
     _stack() {
-        if (this._gone.size > 0) return;
+        if (this._closed.size > 0) {
+            return;
+        }
+
         const actors = global.window_group.get_children();
         const [a, b] = this.windows.map(window => window.get_compositor_private());
-        if (!a || !b) return;
+
+        if (!a || !b) {
+            return;
+        }
+
         const upper = actors.indexOf(a) > actors.indexOf(b) ? a : b;
-        if (upper.get_next_sibling() !== this.divider)
+
+        if (upper.get_next_sibling() !== this.divider) {
             global.window_group.set_child_above_sibling(this.divider, upper);
+        }
     }
 }

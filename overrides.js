@@ -28,7 +28,7 @@ export class Overrides {
             '_shouldAnimate',
             original =>
                 function () {
-                    return !spaces.quiet && original.call(this);
+                    return !spaces.skipAnimations && original.call(this);
                 },
         );
 
@@ -41,6 +41,7 @@ export class Overrides {
                         original.call(this, shellwm, actor, oldFrameRect, change);
                         return;
                     }
+
                     this._sizeChangeWindowDone(shellwm, actor);
                     shellwm.completed_size_change(actor);
                 },
@@ -53,11 +54,13 @@ export class Overrides {
             this._monitorPrototype,
             'inFullscreen',
         );
+
         const {get: getInFullscreen} = this._inFullscreen;
+
         Object.defineProperty(this._monitorPrototype, 'inFullscreen', {
             configurable: true,
             get() {
-                return getInFullscreen.call(this) || spaces.fullscreen.covers(this.index);
+                return getInFullscreen.call(this) || spaces.fullscreen.coversMonitor(this.index);
             },
         });
 
@@ -67,8 +70,10 @@ export class Overrides {
             original =>
                 function (actorData) {
                     original.call(this, actorData);
-                    if (actorData.actor === this.panelBox && spaces.topBar?.shown)
+
+                    if (actorData.actor === this.panelBox && spaces.topBar?.shown) {
                         this.panelBox.visible = true;
+                    }
                 },
         );
     }
@@ -80,8 +85,9 @@ export class Overrides {
             'insertWorkspace',
             () =>
                 function (position) {
-                    if (Meta.prefs_get_dynamic_workspaces() && !spaces.desktops.stay)
+                    if (Meta.prefs_get_dynamic_workspaces() && !spaces.desktops.stay) {
                         spaces.insertWorkspace(position);
+                    }
                 },
         );
 
@@ -95,9 +101,14 @@ export class Overrides {
                         this._checkWorkspacesId = 0;
                         return GLib.SOURCE_REMOVE;
                     }
-                    const homes = new Set([...spaces.byWindow.values()].map(space => space.home));
+
+                    const homes = new Set(
+                        [...spaces.spaceByWindow.values()].map(space => space.home),
+                    );
                     const held = [...homes].filter(home => !home._keepAliveId);
+
                     held.forEach(home => (home._keepAliveId = -1));
+
                     try {
                         return original.call(this);
                     } finally {
